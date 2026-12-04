@@ -234,6 +234,34 @@ for (backend in backends) {
     expect_equal(result$tenure[result$personnel_id == "P1"], c(0, 1))
   })
 
+  test_that(paste0("retired and other exits are the retirements and separations of detect_workforce_flows() (", backend, ")"), {
+    # covers a pension registered late (p6), a return before any pension
+    # (p7), a pension drawn while active (p4) and retiring twice (p8)
+    panel <- retirement_paths_panel()
+    expect_warning(
+      result <- run_survival_panel(backend, panel, NULL, tenure_col = "tenure"),
+      "duplicate rows"
+    )
+
+    flows <- as.data.frame(detect_workforce_flows(panel))
+    exits_of <- function(rows) {
+      out <- rows[, c("personnel_id", "ref_date")]
+      out <- out[order(out$personnel_id, out$ref_date), ]
+      rownames(out) <- NULL
+      out
+    }
+
+    expect_equal(
+      exits_of(result[result$exit_type == "retired", ]),
+      exits_of(flows[flows$retirement %in% TRUE, ])
+    )
+    expect_equal(
+      exits_of(result[result$exit_type == "other", ]),
+      exits_of(flows[flows$separation %in% TRUE, ])
+    )
+    expect_equal(sum(result$exit_type == "retired"), 6L)
+  })
+
   test_that(paste0("a next status other than active or pensioner is an other exit (", backend, ")"), {
     personnel <- survival_personnel()
     personnel$employment_status[5] <- "suspended"

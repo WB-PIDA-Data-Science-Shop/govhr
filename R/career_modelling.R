@@ -45,7 +45,8 @@
 #'     \item{exposure}{Years at risk: the interval's length, or half of it
 #'       for someone who left.}
 #'     \item{exit_type}{At the next snapshot: `"none"` (still active),
-#'       `"retired"` (a pensioner) or `"other"` (gone, or any other status).}
+#'       `"retired"` (a retirement, as in [detect_retirement()]) or `"other"`
+#'       (any other exit, a separation in [compute_movement()]).}
 #'     \item{salary_col}{With `contracts`: total pay at the start; `NA` with
 #'       no contract.}
 #'     \item{covariate_cols}{As at the start of the interval.}
@@ -58,10 +59,19 @@
 #' [fit_survival_model()] fits one per exit type (cause-specific hazards).
 #'
 #' **Two exit types, from fixed statuses.** Only `"active"` and
-#' `"pensioner"` are read from `status_col`: an active person who is a
-#' pensioner at the next snapshot retired, and one who is gone or has any
-#' other status (e.g. `"deceased"`, `"transferred"`) left otherwise. Recode
-#' your statuses to these two first if they differ.
+#' `"pensioner"` are read from `status_col`. An active person who is not
+#' active at the next snapshot retired if, as in [detect_retirement()], their
+#' first pensioner record after the interval's start comes before (or with)
+#' their next active record, however many snapshots later: pension
+#' registration can lag the exit, which still falls in this interval. Any
+#' other exit, such as being gone or having another status (e.g.
+#' `"deceased"`, `"transferred"`), is `"other"`. Recode your statuses to
+#' these two first if they differ.
+#'
+#' **Provisional exits.** A person who left shortly before the last
+#' snapshot and has no pensioner record yet counts as `"other"`. If the
+#' panel were extended with later snapshots, some of these exits could
+#' become retirements.
 #'
 #' **Risk set and censoring.** Everyone active at a snapshot that has a next
 #' one; pensioners are not at risk. The last snapshot is right-censored: it
@@ -174,12 +184,15 @@ build_survival_panel.data.frame <- function(personnel,
     panel <- unique(panel, by = c(".pid", ".ref"))
   }
 
-  ### each person's own next record is the row below once sorted
+  ### each person's own next record is the row below once sorted. whether an
+  ### exit is a retirement follows detect_retirement(), however late the
+  ### pension is registered, so the two count the same retirements
   panel[, `:=`(
     .next_pid = shift(.pid, type = "lead"),
     .next_seen = shift(.ref, type = "lead"),
     .next_status = shift(.status, type = "lead")
   )]
+  .flag_retirement_ahead(panel)
 
   ### at risk: active at a snapshot that has a next one. joining the
   ### calendar drops the last snapshot, which is censored
@@ -190,7 +203,7 @@ build_survival_panel.data.frame <- function(personnel,
   panel[, .present := .next_pid == .pid & .next_seen == next_date]
   panel[, exit_type := fcase(
     .present & .next_status == "active", "none",
-    .present & .next_status == "pensioner", "retired",
+    .retires, "retired",
     default = "other"
   )]
 
@@ -290,6 +303,7 @@ build_survival_panel.tbl_dbi <- function(personnel,
   ### each person's next record with a LEAD() window ordered by snapshot;
   ### joining the calendar drops the last snapshot, which is censored
   panel <- panel |>
+    .flag_retirement_ahead_dbi(".ref") |>
     group_by(.pid) |>
     dbplyr::window_order(.ref) |>
     mutate(.next_seen = lead(.ref), .next_status = lead(.status)) |>
@@ -299,7 +313,7 @@ build_survival_panel.tbl_dbi <- function(personnel,
     mutate(
       exit_type = case_when(
         .next_seen == next_date & .next_status == "active" ~ "none",
-        .next_seen == next_date & .next_status == "pensioner" ~ "retired",
+        .retires ~ "retired",
         TRUE ~ "other"
       ),
       exposure = if_else(exit_type == "none", .interval, .interval / 2)

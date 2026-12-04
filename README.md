@@ -15,7 +15,7 @@ Governments generate large amounts of data on their public sector workforce and 
 The goal of `govhr` is to provide a set of open-source tools that:
 
 1.  Standardize an approach to harmonizing human resources data.
-2.  Produce workforce and wagebill analytics in a standard, but customizable, format.
+2.  Produce workforce and wage bill analytics in a standard, but customizable, format.
 
 `govhr` is based on the [Public Sector Employment and Compensation
 Assessment

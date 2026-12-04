@@ -1,6 +1,6 @@
-#' Compute standard wagebill indicators
+#' Compute standard wage bill indicators
 #'
-#' Produces a standard set of wagebill indicators in one call: how much
+#' Produces a standard set of wage bill indicators in one call: how much
 #' government spends on pay, where that spending goes, how average pay
 #' evolves, what pay is made of, and how pay is distributed. Each indicator
 #' comes from an existing govhr function, so the results match what those
@@ -26,7 +26,7 @@
 #' @param measure_col Character. Pay column used for totals, averages and the
 #'   distribution. Default `"gross_salary_lcu"`.
 #' @param wage_component_cols Character vector of pay columns that add up to
-#'   total pay, used for the composition of the wagebill. Default
+#'   total pay, used for the composition of the wage bill. Default
 #'   `c("base_salary_lcu", "allowance_lcu")`.
 #' @param base_month The month whose prices pay is expressed in, given as its
 #'   first day (for example `"2021-12-01"`). Passed to [deflate_to_real()].
@@ -34,15 +34,15 @@
 #'
 #' @returns A named list of tables:
 #' \describe{
-#'   \item{wagebill}{Wagebill and its growth for each `ref_date`, from
+#'   \item{wagebill}{Wage bill and its growth for each `ref_date`, from
 #'     [compute_wagebill()].}
-#'   \item{wagebill_by_est}{Wagebill, share of the total and growth for each
+#'   \item{wagebill_by_est}{Wage bill, share of the total and growth for each
 #'     establishment and `ref_date`, from [compute_wagebill()].}
 #'   \item{wage}{Average wage and its growth for each `ref_date`, from
 #'     [compute_wage()].}
 #'   \item{wage_by_est}{Average wage and its growth for each establishment
 #'     and `ref_date`, from [compute_wage()].}
-#'   \item{composition}{Wagebill, share and growth of each pay component
+#'   \item{composition}{Wage bill, share and growth of each pay component
 #'     (`component`) for each `ref_date`, from [compute_wagebill()].}
 #'   \item{distribution}{Share of contracts in each pay bin, from
 #'     [compute_percentile()].}

@@ -33,8 +33,8 @@ with. A data.table for data frame input; a lazy table for \code{tbl_dbi} input
 }
 \description{
 Detects, for each active person and reference date, whether they leave active
-status by the next date into a pension, i.e. whether their next status
-after leaving is pensioner.
+status by the next date into a pension, i.e. whether they are next recorded
+as a pensioner before they are next recorded as active.
 }
 \details{
 A retirement is an exit from active status whose next status is
@@ -47,10 +47,21 @@ person's last active date and counted by \code{\link[=compute_retirement]{comput
 
 Pension registration can lag the exit, so the pensioner record may appear
 at any later date, not only the next one. A retirement is dated by the exit,
-not by the registration. A person who returns to active work before any
-pensioner record is not retired at the earlier exit. There is no limit on
-the lag, so an exit followed years later by a deferred pension also counts
-as a retirement.
+not by the registration, so that headcount changes by exactly the hires,
+separations and retirements in between (see \code{\link[=compute_movement]{compute_movement()}}). A
+person who returns to active work before any pensioner record is not
+retired at the earlier exit. There is no limit on the lag, so an exit
+followed years later by a deferred pension also counts as a retirement.
+
+A person can retire more than once: a retiree who returns to active work
+and later leaves into a pension again retires again, and so does a
+pensioner who takes up active work and leaves it.
+
+Since a pension can be registered any time after the exit, separations
+near the end of the data are provisional: if later reference dates were
+added, a recent separation whose pension is registered then would become a
+retirement. \code{\link[=estimate_decrement_rates]{estimate_decrement_rates()}} and \code{\link[=build_survival_panel]{build_survival_panel()}}
+count retirements by the same rule, so they share this caveat.
 
 As in \code{\link[=detect_movement]{detect_movement()}}, \code{next_date} is the next date with active
 personnel, and pensioner records are looked up from \code{next_date} onwards. A

@@ -87,7 +87,8 @@ interval.}
 \item{exposure}{Years at risk: the interval's length, or half of it
 for someone who left.}
 \item{exit_type}{At the next snapshot: \code{"none"} (still active),
-\code{"retired"} (a pensioner) or \code{"other"} (gone, or any other status).}
+\code{"retired"} (a retirement, as in \code{\link[=detect_retirement]{detect_retirement()}}) or \code{"other"}
+(any other exit, a separation in \code{\link[=compute_movement]{compute_movement()}}).}
 \item{salary_col}{With \code{contracts}: total pay at the start; \code{NA} with
 no contract.}
 \item{covariate_cols}{As at the start of the interval.}
@@ -107,10 +108,19 @@ this panel is a piecewise-constant proportional hazards model;
 \code{\link[=fit_survival_model]{fit_survival_model()}} fits one per exit type (cause-specific hazards).
 
 \strong{Two exit types, from fixed statuses.} Only \code{"active"} and
-\code{"pensioner"} are read from \code{status_col}: an active person who is a
-pensioner at the next snapshot retired, and one who is gone or has any
-other status (e.g. \code{"deceased"}, \code{"transferred"}) left otherwise. Recode
-your statuses to these two first if they differ.
+\code{"pensioner"} are read from \code{status_col}. An active person who is not
+active at the next snapshot retired if, as in \code{\link[=detect_retirement]{detect_retirement()}}, their
+first pensioner record after the interval's start comes before (or with)
+their next active record, however many snapshots later: pension
+registration can lag the exit, which still falls in this interval. Any
+other exit, such as being gone or having another status (e.g.
+\code{"deceased"}, \code{"transferred"}), is \code{"other"}. Recode your statuses to
+these two first if they differ.
+
+\strong{Provisional exits.} A person who left shortly before the last
+snapshot and has no pensioner record yet counts as \code{"other"}. If the
+panel were extended with later snapshots, some of these exits could
+become retirements.
 
 \strong{Risk set and censoring.} Everyone active at a snapshot that has a next
 one; pensioners are not at risk. The last snapshot is right-censored: it

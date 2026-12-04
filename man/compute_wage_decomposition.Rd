@@ -18,9 +18,9 @@ build \code{growth_decomp}. \code{NULL} pools all groups into one workforce.}
 \item{simplify}{Logical. If \code{TRUE} (default), return only \code{group_cols},
 \code{ref_date} and the effect columns (\code{within_effect}, \code{between_effect},
 \code{cross_effect}, \code{entry_effect}, \code{exit_effect}, \code{total_effect}). If
-\code{FALSE}, also return total headcount, total wagebill and average
+\code{FALSE}, also return total workforce, total wage bill and average
 wage, each for the current and the previous period
-(\code{total_headcount}, \code{total_headcount_lag}, \code{total_wagebill},
+(\code{total_workforce}, \code{total_workforce_lag}, \code{total_wagebill},
 \code{total_wagebill_lag}, \code{avg_wage}, \code{avg_wage_lag}).}
 }
 \value{
@@ -34,16 +34,16 @@ Explains why the average wage across the whole workforce changes from
 one period to the next: because pay changed inside groups, or because
 staff shifted between higher- and lower-paid groups. This complements
 \code{\link[=compute_growth_decomposition]{compute_growth_decomposition()}}, which explains each group's own
-wagebill.
+wage bill.
 }
 \details{
 \strong{Setup.} A group \eqn{g} is a row of \code{growth_decomp} (one
 combination of the grouping columns used there). In period \eqn{t}, let
-\eqn{N_{g,t}}{N_g,t} be the group's headcount, \eqn{C_{g,t}}{C_g,t} its
+\eqn{N_{g,t}}{N_g,t} be the group's workforce, \eqn{C_{g,t}}{C_g,t} its
 average wage (\code{wage}), \eqn{N_t = \sum_g N_{g,t}}{N_t = sum_g N_g,t} the
-total headcount and \eqn{s_{g,t} = N_{g,t} / N_t}{s_g,t = N_g,t / N_t} the
-group's share of headcount. The average wage of the workforce is total
-wagebill over total headcount, which is the share-weighted mean of group
+total workforce and \eqn{s_{g,t} = N_{g,t} / N_t}{s_g,t = N_g,t / N_t} the
+group's share of the workforce. The average wage of the workforce is total
+wage bill over total workforce, which is the share-weighted mean of group
 averages:
 \deqn{\bar{C}_t = \frac{W_t}{N_t} = \sum_g s_{g,t} \, C_{g,t}}{avgC_t = W_t / N_t = sum_g s_g,t * C_g,t}
 As in \code{\link[=compute_growth_decomposition]{compute_growth_decomposition()}}, each group is continuing
@@ -62,16 +62,16 @@ with \eqn{\Delta}{d} the change from \eqn{t-1} to \eqn{t}:
 \itemize{
 \item \strong{Within}
 (\eqn{\sum_K s_{g,t-1} \Delta C_g}{sum_K s_g,t-1 * dC_g}): pay growth
-inside continuing groups, weighted by their previous-period headcount
+inside continuing groups, weighted by their previous-period workforce
 shares. Pure pay effect.
 \item \strong{Between}
 (\eqn{\sum_K \Delta s_g (C_{g,t-1} - \bar{C}_{t-1})}{sum_K ds_g * (C_g,t-1 - avgC_t-1)}):
-movement of headcount toward groups paid above the previous period's
+a shift of the workforce toward groups paid above the previous period's
 overall average (positive) or below it (negative), at previous-period
 pay. Pure composition effect.
 \item \strong{Cross}
 (\eqn{\sum_K \Delta s_g \, \Delta C_g}{sum_K ds_g * dC_g}): positive
-when the groups gaining headcount share are also the ones whose pay
+when the groups gaining workforce share are also the ones whose pay
 grows fastest.
 \item \strong{Entry}
 (\eqn{\sum_E s_{g,t} (C_{g,t} - \bar{C}_{t-1})}{sum_E s_g,t * (C_g,t - avgC_t-1)}):

@@ -19,7 +19,7 @@ Across the world, public sectors employ over 400 million workers ([World Bank 20
 
 # Why `govhr`?
 
-We believe that better management of human resources should be evidence-based. This means that governments need to have access to high-quality data on their workforce and wagebill, and the tools to analyze them in a systematic way. So far, this journey from raw data to analytics has been an odyssey.
+We believe that better management of human resources should be evidence-based. This means that governments need to have access to high-quality data on their workforce and wage bill, and the tools to analyze them in a systematic way. So far, this journey from raw data to analytics has been an odyssey.
 
 On the data engineering side, human resources (HR) data are complex and large. In addition, governments collect data in their own unique conventions, defying a common data standard. The lack of a common set of rulers to measure the workforce and wage bill makes it difficult to generate analytics from data.
 

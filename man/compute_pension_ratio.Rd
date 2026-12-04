@@ -2,7 +2,7 @@
 % Please edit documentation in R/retirement.R
 \name{compute_pension_ratio}
 \alias{compute_pension_ratio}
-\title{Compute ratio of last salary to first pension for retired workers}
+\title{Compute ratio of last salary to first pension for each retirement}
 \usage{
 compute_pension_ratio(
   personnel,
@@ -19,20 +19,21 @@ compute_pension_ratio(
 }
 \arguments{
 \item{personnel}{A data.table (or tibble/data.frame) containing at minimum
-the columns named in \code{id_col}, \code{status_col}, and \code{date_col}.}
+the columns named in \code{personnel_id_col}, \code{status_col}, and \code{date_col}.}
 
 \item{contracts}{A data.table (or tibble/data.frame) containing at minimum
-the columns named in \code{id_col}, \code{date_col}, and \code{salary_col}.}
+the columns named in \code{personnel_id_col}, \code{date_col}, and \code{salary_col},
+with salaries on active dates and pensions on pensioner dates.}
 
 \item{salary_col}{A single string naming the compensation column to use,
-e.g. \code{"gross_salary_def"} (default), \code{"base_salary_lcu"}, etc.}
+e.g. \code{"gross_salary_lcu"} or \code{"base_salary_lcu"}.}
 
 \item{personnel_id_col}{A single string naming the personnel identifier column.
 Defaults to \code{"personnel_id"}.}
 
-\item{status_col}{A single string naming the employment status column inside
-\code{personnel_dt}.
-Defaults to \code{"employment_status"}.}
+\item{status_col}{A single string naming the employment status column of
+\code{personnel}, with active personnel recorded as \code{"active"}. Defaults to
+\code{"employment_status"}.}
 
 \item{date_col}{A single string naming the snapshot/reference date column.
 Defaults to \code{"ref_date"}.}
@@ -40,26 +41,44 @@ Defaults to \code{"ref_date"}.}
 \item{pensioner_value}{A single string giving the value of \code{status_col}
 that identifies a pensioner record. Defaults to \code{"pensioner"}.}
 
-\item{keep_vars}{A character vector of additional contract-level columns
-to attach via \code{govhr::add_contract_to_event()}. Defaults to NULL}
+\item{keep_vars}{A character vector of additional \code{contracts} columns to
+attach, taken from the contract the last salary comes from. Defaults to
+\code{NULL}.}
 
 \item{personnel_dt}{Deprecated. Use \code{personnel} instead.}
 
 \item{contract_dt}{Deprecated. Use \code{contracts} instead.}
 }
 \value{
-A data.table with one row per retiring individual containing
-the \code{id_col} identifier, \code{ref_date_active} (last active date),
-\code{last_salary}, \code{ref_date_pension} (first pension date),
-\code{first_pension}, and \code{replacement_rate}.
+A data.table with one row per retirement, sorted by person and
+date, containing the \code{personnel_id_col} identifier, \code{ref_date_active}
+(the last active date before the retirement), \code{last_salary}, the
+\code{keep_vars}, \code{ref_date_pension} (the first pension date after it),
+\code{first_pension}, and \code{replacement_rate} (\code{first_pension / last_salary}).
 }
 \description{
-For each individual who has retired, computes the ratio of their first
-pension payment to their last active salary.
+For each retirement, computes the ratio of the first pension to the last
+salary before it: the replacement rate.
 }
 \details{
-The replacement rate is a standard diagnostic in public sector pension
-and workforce analysis, and it matters here for a few distinct reasons:
+\strong{Which retirements.} Retirements are found by \code{\link[=detect_retirement]{detect_retirement()}}: an
+exit from active status after which the person is recorded as a pensioner
+before they are recorded as active again. A person can retire more than
+once, for example a retiree who is rehired and later retires again, and
+each retirement gets its own row.
+
+\strong{Which salary and pension.} The last salary is the highest pay recorded
+in \code{contracts} on the person's last active date before the exit. The first
+pension is the highest pay recorded on their first pensioner date after
+the exit, the record that makes the exit a retirement. Pairing each
+retirement with its own dates means a salary earned after a pension
+started, or a pension drawn before a later spell of active work, is never
+paired with it. A retirement with no salary or no pension recorded on
+those dates, or whose ratio is not finite (e.g. a last salary of 0), is
+left out.
+
+\strong{Why it matters.} The replacement rate is a standard diagnostic in
+public sector pension and workforce analysis:
 
 \itemize{
 \item \strong{Fiscal sustainability}: Aggregated across occupation or

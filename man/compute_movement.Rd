@@ -70,7 +70,9 @@ of \code{\link[=compute_retirement]{compute_retirement()}}.
 People are counted once per date, even if they hold several contracts. A
 separation is any exit from active status other than a retirement, as in
 \code{\link[=detect_movement]{detect_movement()}}. Without pensioner records in \code{data}, every exit is a
-separation.
+separation. A pension can be registered any time after the exit, so the
+separations of the latest dates are provisional: if later reference dates
+were added, some could become retirements (see \code{\link[=detect_retirement]{detect_retirement()}}).
 
 With \code{group_cols}, each person is counted in the group they belong to on
 that date, and each separation in the group the person left. A group that

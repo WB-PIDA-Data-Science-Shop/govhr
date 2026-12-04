@@ -2,7 +2,7 @@
 % Please edit documentation in R/wagebill.R
 \name{compute_wagebill_analytics}
 \alias{compute_wagebill_analytics}
-\title{Compute standard wagebill indicators}
+\title{Compute standard wage bill indicators}
 \usage{
 compute_wagebill_analytics(
   contracts,
@@ -40,7 +40,7 @@ data, as described in \code{\link[=compute_percentile]{compute_percentile()}}.}
 distribution. Default \code{"gross_salary_lcu"}.}
 
 \item{wage_component_cols}{Character vector of pay columns that add up to
-total pay, used for the composition of the wagebill. Default
+total pay, used for the composition of the wage bill. Default
 \code{c("base_salary_lcu", "allowance_lcu")}.}
 
 \item{base_month}{The month whose prices pay is expressed in, given as its
@@ -50,15 +50,15 @@ Default \code{"2021-12-01"}.}
 \value{
 A named list of tables:
 \describe{
-\item{wagebill}{Wagebill and its growth for each \code{ref_date}, from
+\item{wagebill}{Wage bill and its growth for each \code{ref_date}, from
 \code{\link[=compute_wagebill]{compute_wagebill()}}.}
-\item{wagebill_by_est}{Wagebill, share of the total and growth for each
+\item{wagebill_by_est}{Wage bill, share of the total and growth for each
 establishment and \code{ref_date}, from \code{\link[=compute_wagebill]{compute_wagebill()}}.}
 \item{wage}{Average wage and its growth for each \code{ref_date}, from
 \code{\link[=compute_wage]{compute_wage()}}.}
 \item{wage_by_est}{Average wage and its growth for each establishment
 and \code{ref_date}, from \code{\link[=compute_wage]{compute_wage()}}.}
-\item{composition}{Wagebill, share and growth of each pay component
+\item{composition}{Wage bill, share and growth of each pay component
 (\code{component}) for each \code{ref_date}, from \code{\link[=compute_wagebill]{compute_wagebill()}}.}
 \item{distribution}{Share of contracts in each pay bin, from
 \code{\link[=compute_percentile]{compute_percentile()}}.}
@@ -68,7 +68,7 @@ for data frame input, lazy tables for \code{tbl_dbi} input (use
 \code{\link[dplyr:collect]{dplyr::collect()}} to bring them into memory).
 }
 \description{
-Produces a standard set of wagebill indicators in one call: how much
+Produces a standard set of wage bill indicators in one call: how much
 government spends on pay, where that spending goes, how average pay
 evolves, what pay is made of, and how pay is distributed. Each indicator
 comes from an existing govhr function, so the results match what those

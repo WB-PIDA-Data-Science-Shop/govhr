@@ -102,20 +102,20 @@ if (nrow(workforce$transitions) == 0) {
 }
 ```
 
-# Wagebill
+# Wage bill
 
-## Total wagebill
+## Total wage bill
 
 Total pay across all contracts on each date.
 
 ```{r wagebill}
 wagebill$wagebill |>
-  plot_trend(group_col = "ref_date", y_col = "wagebill", y_label = "Wagebill")
+  plot_trend(group_col = "ref_date", y_col = "wagebill", y_label = "Wage bill")
 ```
 
-## Wagebill growth
+## Wage bill growth
 
-Change in the wagebill since the previous date.
+Change in the wage bill since the previous date.
 
 ```{r wagebill-growth}
 wagebill$wagebill |>
@@ -129,15 +129,15 @@ wagebill$wagebill |>
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50")
 ```
 
-## Wagebill by establishment
+## Wage bill by establishment
 
-The wagebill of the five establishments with the most staff on the latest
+The wage bill of the five establishments with the most staff on the latest
 date.
 
 ```{r wagebill-by-est}
 wagebill$wagebill_by_est |>
   filter(est_id %in% top_establishments) |>
-  plot_trend(group_col = "est_id", y_col = "wagebill", y_label = "Wagebill") +
+  plot_trend(group_col = "est_id", y_col = "wagebill", y_label = "Wage bill") +
   labs(color = "Establishment") +
   theme(legend.position = "bottom")
 ```
@@ -153,14 +153,14 @@ wagebill$wage |>
 
 ## Pay composition
 
-Share of the wagebill paid through each pay component.
+Share of the wage bill paid through each pay component.
 
 ```{r composition}
 wagebill$composition |>
   ggplot(aes(ref_date, share_wagebill, fill = component)) +
   geom_area() +
   scale_y_continuous(labels = scales::label_percent()) +
-  labs(x = "Time", y = "Share of wagebill", fill = "Component") +
+  labs(x = "Time", y = "Share of wage bill", fill = "Component") +
   theme(legend.position = "bottom")
 ```
 

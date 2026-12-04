@@ -1,4 +1,8 @@
-#' Compute growth decomposition of wagebill
+#' Compute growth decomposition of wage bill
+#'
+#' Splits each group's change in wage bill into the part due to a change in
+#' its workforce, the part due to a change in its average wage, and the part
+#' due to both changing together.
 #'
 #' @param data Data frame or remote table (`tbl_dbi`) containing a `ref_date`
 #'   column, the grouping columns and the measure.
@@ -7,33 +11,43 @@
 #' @param measure_col Character. Numeric column to decompose. Default
 #'   `"gross_salary_lcu"`.
 #' @param simplify Logical. If `TRUE` (default), return only `group_cols`,
-#'   `ref_date`, `transition_type` and the effect columns
+#'   `ref_date`, `group_status` and the effect columns
 #'   (`employment_effect`, `wage_effect`, `interaction_effect`,
 #'   `entry_effect`, `exit_effect`, `total_effect`). If `FALSE`, also return
-#'   the intermediate columns (`headcount`, `wage`, `wagebill`, their lags,
+#'   the intermediate columns (`workforce`, `wage`, `wagebill`, their lags,
 #'   `delta_wage`, `is_observed` and `observed_lag`).
 #'   [compute_wage_decomposition()] requires `simplify = FALSE`.
 #' @param ... Arguments passed to methods.
 #'
 #' @returns A data.table (a lazy table for `tbl_dbi` input) with one row per
 #'   group x reference date, containing the grouping columns, `ref_date`,
-#'   `transition_type` and the columns selected by `simplify`.
-#'   `transition_type` is "start" (panel's first period), "continuing"
+#'   `group_status` and the columns selected by `simplify`.
+#'   `group_status` is "start" (panel's first period), "continuing"
 #'   (observed this period and last), "entry" (observed this period but not
 #'   last) or "exit" (not observed this period).
 #'
 #' @details
-#' The function explains how each group's wagebill changes from one period
-#' to the next, decomposing the change into an effect due to headcount, an effect
-#' due to average pay, and an effect due to both moving together.
+#' \strong{Workforce, not headcount.} The workforce \eqn{N} counts every row
+#' of `data`: with contract data, every worker together with each of their
+#' contracts, so a person holding two contracts counts twice. This is what
+#' makes the wage bill identity \eqn{W = N \cdot C}{W = N * C} hold exactly,
+#' with \eqn{C} the average pay per row. Headcount, the number of distinct
+#' people from [compute_headcount()], is smaller whenever people hold
+#' several contracts, so it does not satisfy the identity.
+#'
+#' \strong{Entry and exit are about groups, not people.} A group enters when
+#' it has rows on a date but had none on the previous one, and exits when it
+#' has none left. These are not hires and separations, which describe people
+#' joining and leaving the public sector (see [compute_movement()]). A group
+#' can lose staff to separations and still be continuing.
 #'
 #' \strong{1. Building the panel.} Rows with a missing value in `measure_col`
 #' or any of `group_cols` are dropped. For each group \eqn{g} (a combination
 #' of `group_cols`) and period \eqn{t} (`ref_date`):
 #' \itemize{
-#'   \item headcount \eqn{N_{g,t}}: number of records;
+#'   \item workforce \eqn{N_{g,t}}: number of rows;
 #'   \item wage \eqn{C_{g,t}}: mean of `measure_col`;
-#'   \item wagebill \eqn{W_{g,t} = \sum_i w_i = N_{g,t} \, C_{g,t}}{W = sum(w_i) = N * C}.
+#'   \item wage bill \eqn{W_{g,t} = \sum_i w_i = N_{g,t} \, C_{g,t}}{W = sum(w_i) = N * C}.
 #' }
 #' Every group is then expanded to every `ref_date` in `data`. A group absent
 #' in a period gets \eqn{N = 0}, \eqn{W = 0} and \eqn{C} = `NA`, so gaps are
@@ -51,10 +65,10 @@
 #'   \underbrace{\Delta N \, \Delta C}_{\text{interaction}}}{W_t - W_(t-1) = C_(t-1) * dN + N_(t-1) * dC + dN * dC}
 #' \itemize{
 #'   \item `employment_effect` \eqn{= C_{t-1} \Delta N}{= C_(t-1) * dN}: the
-#'     change had pay stayed at last period's average and only headcount
+#'     change had pay stayed at last period's average and only workforce
 #'     changed.
 #'   \item `wage_effect` \eqn{= N_{t-1} \Delta C}{= N_(t-1) * dC}:
-#'     the change had headcount stayed at last period's level and only
+#'     the change had workforce stayed at last period's level and only
 #'     average pay changed.
 #'   \item `interaction_effect` \eqn{= \Delta N \, \Delta C}{= dN * dC}: the
 #'     extra change from both moving at once (new staff paid the new
@@ -80,8 +94,8 @@
 #' apply to the row, so it always equals \eqn{W_t - W_{t-1}}{W_t - W_(t-1)}
 #' (with \eqn{W = 0} when unobserved). It is `NA` in the panel's first
 #' period ("start"), which has no baseline. Consequently, summing
-#' `total_effect` over time for a group recovers its wagebill in the last
-#' period minus its wagebill in the first period.
+#' `total_effect` over time for a group recovers its wage bill in the last
+#' period minus its wage bill in the first period.
 #'
 #' @export
 compute_growth_decomposition <- function(data, ...) {
@@ -115,7 +129,7 @@ compute_growth_decomposition.data.frame <- function(
   wagebill <- dt[
     keep,
     .(
-      headcount = .N,
+      workforce = .N,
       wagebill = sum(get(measure_col)),
       wage = mean(get(measure_col))
     ),
@@ -136,8 +150,8 @@ compute_growth_decomposition.data.frame <- function(
   panel <- wagebill[panel, on = by_cols]
 
   panel[, `:=`(
-    is_observed = !is.na(headcount),
-    headcount = data.table::fcoalesce(as.numeric(headcount), 0),
+    is_observed = !is.na(workforce),
+    workforce = data.table::fcoalesce(as.numeric(workforce), 0),
     wagebill = data.table::fcoalesce(wagebill, 0)
   )]
 
@@ -145,7 +159,7 @@ compute_growth_decomposition.data.frame <- function(
 
   panel[,
     `:=`(
-      headcount_lag = data.table::shift(headcount, type = "lag"),
+      workforce_lag = data.table::shift(workforce, type = "lag"),
       wage_lag = data.table::shift(wage, type = "lag"),
       wagebill_lag = data.table::shift(wagebill, type = "lag"),
       observed_lag = data.table::shift(is_observed, type = "lag")
@@ -154,7 +168,7 @@ compute_growth_decomposition.data.frame <- function(
   ]
 
   panel[,
-    transition_type := data.table::fcase(
+    group_status := data.table::fcase(
       !is_observed        , "exit"       ,
       is.na(observed_lag) , "start"      ,
       observed_lag        , "continuing" ,
@@ -165,29 +179,29 @@ compute_growth_decomposition.data.frame <- function(
   # deltas are only defined for continuing groups, NA propagates to the
   # employment, wage and interaction effects
   panel[, `:=`(
-    delta_headcount = data.table::fifelse(
-      transition_type == "continuing",
-      headcount - headcount_lag,
+    delta_workforce = data.table::fifelse(
+      group_status == "continuing",
+      workforce - workforce_lag,
       NA_real_
     ),
     delta_wage = data.table::fifelse(
-      transition_type == "continuing",
+      group_status == "continuing",
       wage - wage_lag,
       NA_real_
     )
   )]
 
   panel[, `:=`(
-    employment_effect = wage_lag * delta_headcount,
-    wage_effect = headcount_lag * delta_wage,
-    interaction_effect = delta_headcount * delta_wage,
+    employment_effect = wage_lag * delta_workforce,
+    wage_effect = workforce_lag * delta_wage,
+    interaction_effect = delta_workforce * delta_wage,
     entry_effect = data.table::fifelse(
-      transition_type == "entry",
+      group_status == "entry",
       wagebill,
       NA_real_
     ),
     exit_effect = data.table::fifelse(
-      transition_type == "exit",
+      group_status == "exit",
       data.table::fifelse(observed_lag %in% TRUE, -wagebill_lag, 0),
       NA_real_
     )
@@ -196,7 +210,7 @@ compute_growth_decomposition.data.frame <- function(
   # entry and exit effects are exclusive, and both are NA at start
   panel[,
     total_effect := data.table::fifelse(
-      transition_type == "continuing",
+      group_status == "continuing",
       employment_effect + wage_effect + interaction_effect,
       data.table::fcoalesce(entry_effect, exit_effect)
     )
@@ -204,9 +218,9 @@ compute_growth_decomposition.data.frame <- function(
 
   out_cols <- c(
     by_cols,
-    "transition_type",
-    "headcount",
-    "headcount_lag",
+    "group_status",
+    "workforce",
+    "workforce_lag",
     "wage",
     "wage_lag",
     "employment_effect",
@@ -225,7 +239,7 @@ compute_growth_decomposition.data.frame <- function(
   if (simplify) {
     out_cols <- c(
       by_cols,
-      "transition_type",
+      "group_status",
       "employment_effect",
       "wage_effect",
       "interaction_effect",
@@ -264,7 +278,7 @@ compute_growth_decomposition.tbl_dbi <- function(
       c(measure_col, group_cols)
     ) |>
     dplyr::summarise(
-      headcount = dplyr::n(),
+      workforce = dplyr::n(),
       wagebill = sum(!!measure, na.rm = TRUE),
       wage = mean(!!measure, na.rm = TRUE),
       .by = dplyr::all_of(group_cols_with_date)
@@ -297,19 +311,19 @@ compute_growth_decomposition.tbl_dbi <- function(
       by = group_cols_with_date
     ) |>
     mutate(
-      is_observed = !is.na(headcount),
-      headcount = coalesce(headcount, 0),
+      is_observed = !is.na(workforce),
+      workforce = coalesce(workforce, 0),
       wagebill = coalesce(wagebill, 0)
     ) |>
     mutate(
-      headcount_lag = lag(headcount, order_by = ref_date),
+      workforce_lag = lag(workforce, order_by = ref_date),
       wage_lag = lag(wage, order_by = ref_date),
       wagebill_lag = lag(wagebill, order_by = ref_date),
       observed_lag = lag(is_observed, order_by = ref_date),
       .by = all_of(group_cols)
     ) |>
     mutate(
-      transition_type = if_else(
+      group_status = if_else(
         !is_observed,
         "exit",
         if_else(
@@ -322,37 +336,37 @@ compute_growth_decomposition.tbl_dbi <- function(
     mutate(
       # deltas are only defined for continuing groups, NA propagates to the
       # employment, wage and interaction effects
-      delta_headcount = if_else(
-        transition_type == "continuing",
-        headcount - headcount_lag,
+      delta_workforce = if_else(
+        group_status == "continuing",
+        workforce - workforce_lag,
         NA_real_
       ),
       delta_wage = if_else(
-        transition_type == "continuing",
+        group_status == "continuing",
         wage - wage_lag,
         NA_real_
       ),
-      employment_effect = wage_lag * delta_headcount,
-      wage_effect = headcount_lag * delta_wage,
-      interaction_effect = delta_headcount * delta_wage,
-      entry_effect = if_else(transition_type == "entry", wagebill, NA_real_),
+      employment_effect = wage_lag * delta_workforce,
+      wage_effect = workforce_lag * delta_wage,
+      interaction_effect = delta_workforce * delta_wage,
+      entry_effect = if_else(group_status == "entry", wagebill, NA_real_),
       exit_effect = if_else(
-        transition_type == "exit",
+        group_status == "exit",
         if_else(coalesce(observed_lag, FALSE), -wagebill_lag, 0),
         NA_real_
       ),
       # entry and exit effects are exclusive, and both are NA at start
       total_effect = if_else(
-        transition_type == "continuing",
+        group_status == "continuing",
         employment_effect + wage_effect + interaction_effect,
         coalesce(entry_effect, exit_effect)
       )
     ) |>
     select(
       all_of(group_cols_with_date),
-      transition_type,
-      headcount,
-      headcount_lag,
+      group_status,
+      workforce,
+      workforce_lag,
       wage,
       wage_lag,
       employment_effect,
@@ -372,7 +386,7 @@ compute_growth_decomposition.tbl_dbi <- function(
     decomposition <- decomposition |>
       select(
         all_of(group_cols_with_date),
-        transition_type,
+        group_status,
         employment_effect,
         wage_effect,
         interaction_effect,
@@ -391,7 +405,7 @@ compute_growth_decomposition.tbl_dbi <- function(
 #' one period to the next: because pay changed inside groups, or because
 #' staff shifted between higher- and lower-paid groups. This complements
 #' [compute_growth_decomposition()], which explains each group's own
-#' wagebill.
+#' wage bill.
 #'
 #' @param growth_decomp Output of
 #'   `compute_growth_decomposition(simplify = FALSE)`.
@@ -402,9 +416,9 @@ compute_growth_decomposition.tbl_dbi <- function(
 #' @param simplify Logical. If `TRUE` (default), return only `group_cols`,
 #'   `ref_date` and the effect columns (`within_effect`, `between_effect`,
 #'   `cross_effect`, `entry_effect`, `exit_effect`, `total_effect`). If
-#'   `FALSE`, also return total headcount, total wagebill and average
+#'   `FALSE`, also return total workforce, total wage bill and average
 #'   wage, each for the current and the previous period
-#'   (`total_headcount`, `total_headcount_lag`, `total_wagebill`,
+#'   (`total_workforce`, `total_workforce_lag`, `total_wagebill`,
 #'   `total_wagebill_lag`, `avg_wage`, `avg_wage_lag`).
 #'
 #' @returns A data.table with one row per reference date (per unit of
@@ -415,11 +429,11 @@ compute_growth_decomposition.tbl_dbi <- function(
 #' @details
 #' \strong{Setup.} A group \eqn{g} is a row of `growth_decomp` (one
 #' combination of the grouping columns used there). In period \eqn{t}, let
-#' \eqn{N_{g,t}}{N_g,t} be the group's headcount, \eqn{C_{g,t}}{C_g,t} its
+#' \eqn{N_{g,t}}{N_g,t} be the group's workforce, \eqn{C_{g,t}}{C_g,t} its
 #' average wage (`wage`), \eqn{N_t = \sum_g N_{g,t}}{N_t = sum_g N_g,t} the
-#' total headcount and \eqn{s_{g,t} = N_{g,t} / N_t}{s_g,t = N_g,t / N_t} the
-#' group's share of headcount. The average wage of the workforce is total
-#' wagebill over total headcount, which is the share-weighted mean of group
+#' total workforce and \eqn{s_{g,t} = N_{g,t} / N_t}{s_g,t = N_g,t / N_t} the
+#' group's share of the workforce. The average wage of the workforce is total
+#' wage bill over total workforce, which is the share-weighted mean of group
 #' averages:
 #' \deqn{\bar{C}_t = \frac{W_t}{N_t} = \sum_g s_{g,t} \, C_{g,t}}{avgC_t = W_t / N_t = sum_g s_g,t * C_g,t}
 #' As in [compute_growth_decomposition()], each group is continuing
@@ -438,16 +452,16 @@ compute_growth_decomposition.tbl_dbi <- function(
 #' \itemize{
 #'   \item \strong{Within}
 #'     (\eqn{\sum_K s_{g,t-1} \Delta C_g}{sum_K s_g,t-1 * dC_g}): pay growth
-#'     inside continuing groups, weighted by their previous-period headcount
+#'     inside continuing groups, weighted by their previous-period workforce
 #'     shares. Pure pay effect.
 #'   \item \strong{Between}
 #'     (\eqn{\sum_K \Delta s_g (C_{g,t-1} - \bar{C}_{t-1})}{sum_K ds_g * (C_g,t-1 - avgC_t-1)}):
-#'     movement of headcount toward groups paid above the previous period's
+#'     a shift of the workforce toward groups paid above the previous period's
 #'     overall average (positive) or below it (negative), at previous-period
 #'     pay. Pure composition effect.
 #'   \item \strong{Cross}
 #'     (\eqn{\sum_K \Delta s_g \, \Delta C_g}{sum_K ds_g * dC_g}): positive
-#'     when the groups gaining headcount share are also the ones whose pay
+#'     when the groups gaining workforce share are also the ones whose pay
 #'     grows fastest.
 #'   \item \strong{Entry}
 #'     (\eqn{\sum_E s_{g,t} (C_{g,t} - \bar{C}_{t-1})}{sum_E s_g,t * (C_g,t - avgC_t-1)}):
@@ -488,8 +502,8 @@ compute_wage_decomposition <- function(
   validate_columns_exist(
     dt,
     c(
-      "headcount",
-      "headcount_lag",
+      "workforce",
+      "workforce_lag",
       "wagebill",
       "wagebill_lag",
       "wage",
@@ -503,8 +517,8 @@ compute_wage_decomposition <- function(
 
   dt[,
     `:=`(
-      total_headcount = sum(headcount),
-      total_headcount_lag = sum(headcount_lag, na.rm = TRUE),
+      total_workforce = sum(workforce),
+      total_workforce_lag = sum(workforce_lag, na.rm = TRUE),
       total_wagebill = sum(wagebill),
       total_wagebill_lag = sum(wagebill_lag, na.rm = TRUE)
     ),
@@ -513,26 +527,26 @@ compute_wage_decomposition <- function(
 
   dt[, `:=`(
     avg_wage = data.table::fifelse(
-      total_headcount > 0,
-      total_wagebill / total_headcount,
+      total_workforce > 0,
+      total_wagebill / total_workforce,
       NA_real_
     ),
     avg_wage_lag = data.table::fifelse(
-      total_headcount_lag > 0,
-      total_wagebill_lag / total_headcount_lag,
+      total_workforce_lag > 0,
+      total_wagebill_lag / total_workforce_lag,
       NA_real_
     )
   )]
 
   dt[, `:=`(
     share = data.table::fifelse(
-      total_headcount > 0,
-      headcount / total_headcount,
+      total_workforce > 0,
+      workforce / total_workforce,
       NA_real_
     ),
     share_lag = data.table::fifelse(
-      total_headcount_lag > 0,
-      headcount_lag / total_headcount_lag,
+      total_workforce_lag > 0,
+      workforce_lag / total_workforce_lag,
       NA_real_
     )
   )]
@@ -540,27 +554,27 @@ compute_wage_decomposition <- function(
 
   dt[, `:=`(
     within_term = data.table::fifelse(
-      transition_type == "continuing",
+      group_status == "continuing",
       share_lag * delta_wage,
       0
     ),
     between_term = data.table::fifelse(
-      transition_type == "continuing",
+      group_status == "continuing",
       delta_share * (wage_lag - avg_wage_lag),
       0
     ),
     cross_term = data.table::fifelse(
-      transition_type == "continuing",
+      group_status == "continuing",
       delta_share * delta_wage,
       0
     ),
     entry_term = data.table::fifelse(
-      transition_type == "entry",
+      group_status == "entry",
       share * (wage - avg_wage_lag),
       0
     ),
     exit_term = data.table::fifelse(
-      transition_type == "exit" & observed_lag %in% TRUE,
+      group_status == "exit" & observed_lag %in% TRUE,
       -share_lag * (wage_lag - avg_wage_lag),
       0
     )
@@ -568,8 +582,8 @@ compute_wage_decomposition <- function(
 
   period_decomp <- dt[,
     .(
-      total_headcount = total_headcount[1],
-      total_headcount_lag = total_headcount_lag[1],
+      total_workforce = total_workforce[1],
+      total_workforce_lag = total_workforce_lag[1],
       total_wagebill = total_wagebill[1],
       total_wagebill_lag = total_wagebill_lag[1],
       avg_wage = avg_wage[1],

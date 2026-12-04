@@ -507,7 +507,9 @@ compute_retirement_cost.tbl_dbi <- function(
 #' People are counted once per date, even if they hold several contracts. A
 #' separation is any exit from active status other than a retirement, as in
 #' [detect_movement()]. Without pensioner records in `data`, every exit is a
-#' separation.
+#' separation. A pension can be registered any time after the exit, so the
+#' separations of the latest dates are provisional: if later reference dates
+#' were added, some could become retirements (see [detect_retirement()]).
 #'
 #' With `group_cols`, each person is counted in the group they belong to on
 #' that date, and each separation in the group the person left. A group that

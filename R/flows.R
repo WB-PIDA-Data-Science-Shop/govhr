@@ -263,3 +263,89 @@ detect_workforce_flows.tbl_dbi <- function(
       )
     )
 }
+
+#' Flag the records whose next exit is a retirement
+#'
+#' Applies the retirement rule of [detect_workforce_flows()] to a panel sorted
+#' by person and date: a person's exit is a retirement if their first
+#' pensioner record after it comes no later than their first active record
+#' after it, however many dates later. Shared by [estimate_decrement_rates()]
+#' and [build_survival_panel()], so that they count the same retirements as
+#' [detect_retirement()].
+#'
+#' @param panel A data.table with one row per person and date, sorted by
+#'   `.pid` and then date, with the person in `.pid` and the employment status
+#'   in `.status`. Modified by reference.
+#'
+#' @returns `panel`, invisibly, with a logical `.retires` column: `TRUE` if
+#'   the person's first pensioner record after this row comes no later than
+#'   their first active record after it. Whether the person exits at all is
+#'   left to the caller.
+#'
+#' @details
+#' Each person's next pensioner (or active) row is found in one vectorised
+#' pass: the row numbers of matching rows are carried backwards with
+#' `nafill(type = "nocb")`, and a carried row belonging to another person is
+#' discarded. Within a person, rows are in date order and one per date, so
+#' comparing row numbers compares dates. Grouping by person instead would run
+#' once per person, which is far slower on panels with millions of people.
+#'
+#' @keywords internal
+#' @noRd
+.flag_retirement_ahead <- function(panel) {
+  pid <- panel[[".pid"]]
+  rows <- seq_along(pid)
+
+  next_row_with <- function(flag) {
+    carried <- data.table::nafill(
+      data.table::fifelse(flag, rows, NA_integer_),
+      type = "nocb"
+    )
+    next_row <- data.table::shift(carried, type = "lead")
+    data.table::fifelse(pid[next_row] == pid, next_row, NA_integer_)
+  }
+
+  next_pension <- next_row_with(panel[[".status"]] %in% "pensioner")
+  next_active <- next_row_with(panel[[".status"]] %in% "active")
+
+  panel[, .retires := !is.na(next_pension) &
+    (is.na(next_active) | next_pension <= next_active)]
+  invisible(panel)
+}
+
+#' Flag the records whose next exit is a retirement, in the database
+#'
+#' The database counterpart of `.flag_retirement_ahead()`, with the same rule.
+#'
+#' @param panel A remote table (`tbl_dbi`) with one row per person and date,
+#'   with the person in `.pid` and the employment status in `.status`.
+#' @param date_col The column ordering each person's records, such as `.ref`
+#'   or a snapshot number.
+#'
+#' @returns `panel` with a logical `.retires` column, as in
+#'   `.flag_retirement_ahead()`.
+#'
+#' @details
+#' Each person's next pensioner and active dates are the minimum over the
+#' rows after the current one, a window frame from one row ahead to the end.
+#' A row whose status is not the one sought contributes `NULL`, which `MIN()`
+#' skips.
+#'
+#' @importFrom dplyr case_when group_by mutate select ungroup
+#' @importFrom rlang .data
+#' @keywords internal
+#' @noRd
+.flag_retirement_ahead_dbi <- function(panel, date_col) {
+  panel |>
+    group_by(.pid) |>
+    dbplyr::window_order(!!rlang::sym(date_col)) |>
+    dbplyr::window_frame(1, Inf) |>
+    mutate(
+      .next_pension = min(case_when(.status == "pensioner" ~ .data[[date_col]]), na.rm = TRUE),
+      .next_active = min(case_when(.status == "active" ~ .data[[date_col]]), na.rm = TRUE)
+    ) |>
+    ungroup() |>
+    mutate(.retires = !is.na(.next_pension) &
+      (is.na(.next_active) | .next_pension <= .next_active)) |>
+    select(-".next_pension", -".next_active")
+}

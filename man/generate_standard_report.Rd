@@ -48,9 +48,9 @@ static image rather than an interactive chart.}
 The path to the report, invisibly.
 }
 \description{
-Produces an HTML or Word report with the standard workforce and wagebill
+Produces an HTML or Word report with the standard workforce and wage bill
 indicators: headcount, hires and separations, moves between
-establishments, the wagebill and its growth, average wages, and the
+establishments, the wage bill and its growth, average wages, and the
 composition and distribution of pay.
 }
 \details{

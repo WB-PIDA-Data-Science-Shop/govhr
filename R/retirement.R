@@ -2,8 +2,8 @@
 #' Detect retirements
 #'
 #' Detects, for each active person and reference date, whether they leave active
-#' status by the next date into a pension, i.e. whether their next status
-#' after leaving is pensioner.
+#' status by the next date into a pension, i.e. whether they are next recorded
+#' as a pensioner before they are next recorded as active.
 #'
 #' @inheritParams detect_movement
 #' @param status_col Character. Column holding employment status, with active
@@ -28,10 +28,21 @@
 #'
 #' Pension registration can lag the exit, so the pensioner record may appear
 #' at any later date, not only the next one. A retirement is dated by the exit,
-#' not by the registration. A person who returns to active work before any
-#' pensioner record is not retired at the earlier exit. There is no limit on
-#' the lag, so an exit followed years later by a deferred pension also counts
-#' as a retirement.
+#' not by the registration, so that headcount changes by exactly the hires,
+#' separations and retirements in between (see [compute_movement()]). A
+#' person who returns to active work before any pensioner record is not
+#' retired at the earlier exit. There is no limit on the lag, so an exit
+#' followed years later by a deferred pension also counts as a retirement.
+#'
+#' A person can retire more than once: a retiree who returns to active work
+#' and later leaves into a pension again retires again, and so does a
+#' pensioner who takes up active work and leaves it.
+#'
+#' Since a pension can be registered any time after the exit, separations
+#' near the end of the data are provisional: if later reference dates were
+#' added, a recent separation whose pension is registered then would become a
+#' retirement. [estimate_decrement_rates()] and [build_survival_panel()]
+#' count retirements by the same rule, so they share this caveat.
 #'
 #' As in [detect_movement()], `next_date` is the next date with active
 #' personnel, and pensioner records are looked up from `next_date` onwards. A
@@ -395,40 +406,58 @@ retirement_calendar <- function(latest_date, horizon) {
   )
 }
 
-#' Compute ratio of last salary to first pension for retired workers
+#' Compute ratio of last salary to first pension for each retirement
 #'
-#' For each individual who has retired, computes the ratio of their first
-#' pension payment to their last active salary.
+#' For each retirement, computes the ratio of the first pension to the last
+#' salary before it: the replacement rate.
 #'
 #' @param personnel A data.table (or tibble/data.frame) containing at minimum
-#'   the columns named in `id_col`, `status_col`, and `date_col`.
+#'   the columns named in `personnel_id_col`, `status_col`, and `date_col`.
 #' @param contracts A data.table (or tibble/data.frame) containing at minimum
-#'   the columns named in `id_col`, `date_col`, and `salary_col`.
+#'   the columns named in `personnel_id_col`, `date_col`, and `salary_col`,
+#'   with salaries on active dates and pensions on pensioner dates.
 #' @param salary_col A single string naming the compensation column to use,
-#'   e.g. `"gross_salary_def"` (default), `"base_salary_lcu"`, etc.
+#'   e.g. `"gross_salary_lcu"` or `"base_salary_lcu"`.
 #' @param personnel_id_col A single string naming the personnel identifier column.
 #'   Defaults to `"personnel_id"`.
-#' @param status_col A single string naming the employment status column inside
-#' `personnel_dt`.
-#'   Defaults to `"employment_status"`.
+#' @param status_col A single string naming the employment status column of
+#'   `personnel`, with active personnel recorded as `"active"`. Defaults to
+#'   `"employment_status"`.
 #' @param date_col A single string naming the snapshot/reference date column.
 #'   Defaults to `"ref_date"`.
 #' @param pensioner_value A single string giving the value of `status_col`
 #'   that identifies a pensioner record. Defaults to `"pensioner"`.
-#' @param keep_vars A character vector of additional contract-level columns
-#'   to attach via `govhr::add_contract_to_event()`. Defaults to NULL
+#' @param keep_vars A character vector of additional `contracts` columns to
+#'   attach, taken from the contract the last salary comes from. Defaults to
+#'   `NULL`.
 #' @param personnel_dt Deprecated. Use `personnel` instead.
 #' @param contract_dt Deprecated. Use `contracts` instead.
 #'
-#'
-#' @returns A data.table with one row per retiring individual containing
-#'   the `id_col` identifier, `ref_date_active` (last active date),
-#'   `last_salary`, `ref_date_pension` (first pension date),
-#'   `first_pension`, and `replacement_rate`.
+#' @returns A data.table with one row per retirement, sorted by person and
+#'   date, containing the `personnel_id_col` identifier, `ref_date_active`
+#'   (the last active date before the retirement), `last_salary`, the
+#'   `keep_vars`, `ref_date_pension` (the first pension date after it),
+#'   `first_pension`, and `replacement_rate` (`first_pension / last_salary`).
 #'
 #' @details
-#' The replacement rate is a standard diagnostic in public sector pension
-#' and workforce analysis, and it matters here for a few distinct reasons:
+#' **Which retirements.** Retirements are found by [detect_retirement()]: an
+#' exit from active status after which the person is recorded as a pensioner
+#' before they are recorded as active again. A person can retire more than
+#' once, for example a retiree who is rehired and later retires again, and
+#' each retirement gets its own row.
+#'
+#' **Which salary and pension.** The last salary is the highest pay recorded
+#' in `contracts` on the person's last active date before the exit. The first
+#' pension is the highest pay recorded on their first pensioner date after
+#' the exit, the record that makes the exit a retirement. Pairing each
+#' retirement with its own dates means a salary earned after a pension
+#' started, or a pension drawn before a later spell of active work, is never
+#' paired with it. A retirement with no salary or no pension recorded on
+#' those dates, or whose ratio is not finite (e.g. a last salary of 0), is
+#' left out.
+#'
+#' **Why it matters.** The replacement rate is a standard diagnostic in
+#' public sector pension and workforce analysis:
 #'
 #' \itemize{
 #'   \item \strong{Fiscal sustainability}: Aggregated across occupation or
@@ -447,6 +476,7 @@ retirement_calendar <- function(latest_date, horizon) {
 #'     datasets without code changes.
 #' }
 #'
+#' @importFrom data.table := as.data.table fcase setcolorder setnames setorderv
 #' @export
 compute_pension_ratio <- function(
   personnel,
@@ -462,9 +492,8 @@ compute_pension_ratio <- function(
 ) {
   personnel <- resolve_renamed_arg(personnel, personnel_dt, "personnel_dt", "personnel")
   contracts <- resolve_renamed_arg(contracts, contract_dt, "contract_dt", "contracts")
-  ## ensure we have data.tables
-  personnel <- data.table::as.data.table(personnel)
-  contracts <- data.table::as.data.table(contracts)
+  personnel <- as.data.table(personnel)
+  contracts <- as.data.table(contracts)
 
   stopifnot(
     salary_col %in% names(contracts),
@@ -472,97 +501,67 @@ compute_pension_ratio <- function(
     personnel_id_col %in% names(personnel),
     personnel_id_col %in% names(contracts),
     date_col %in% names(personnel),
-    date_col %in% names(contracts)
+    date_col %in% names(contracts),
+    keep_vars %in% names(contracts)
   )
 
-  # Identify pensioner IDs
-  retiree_ids <- unique(personnel[
-    get(status_col) == pensioner_value,
-    get(personnel_id_col)
-  ])
+  ### detect_workforce_flows() reads fixed column names and status values, so
+  ### the statuses are mapped onto them. anything neither active nor a
+  ### pension is an exit, whatever it is called
+  statuses <- personnel[, .(
+    personnel_id = get(personnel_id_col),
+    ref_date = get(date_col),
+    employment_status = fcase(
+      get(status_col) == pensioner_value, "pensioner",
+      get(status_col) == "active", "active",
+      default = "other"
+    )
+  )]
 
-  # Tag retiree contracts with employment_status from personnel table
-  retiree_tagged <- merge(
-    contracts[get(personnel_id_col) %in% retiree_ids],
-    personnel[, c(personnel_id_col, status_col, date_col), with = FALSE],
-    by = c(personnel_id_col, date_col),
-    all.x = TRUE
-  )
-
-  # Helper: drop rows where salary_col is NA
-  not_na_salary <- !is.na(retiree_tagged[[salary_col]])
-
-  # Last active contract (non-pensioner) per person
-  last_active <- retiree_tagged[
-    get(status_col) != pensioner_value & not_na_salary
+  retirements <- detect_workforce_flows(statuses)[
+    retirement %in% TRUE,
+    .(personnel_id, ref_date_active = ref_date, next_date)
   ]
-  last_active <- last_active[
-    last_active[, .I[which.max(get(date_col))], by = personnel_id_col]$V1
-  ]
-  last_active[, status := "last_active"]
 
-  # First pension contract per person
-  first_pension <- retiree_tagged[
-    get(status_col) == pensioner_value & !is.na(retiree_tagged[[salary_col]])
-  ]
-  first_pension <- first_pension[
-    first_pension[, .I[which.min(get(date_col))], by = personnel_id_col]$V1
-  ]
-  first_pension[, status := "first_pension"]
+  ### the pension that makes the exit a retirement: the first pensioner record
+  ### from next_date onwards, the record detect_workforce_flows() finds
+  pension_dates <- unique(statuses[employment_status == "pensioner", .(personnel_id, ref_date)])
+  retirements[, ref_date_pension := pension_dates[
+    retirements,
+    on = .(personnel_id, ref_date = next_date),
+    roll = -Inf,
+    x.ref_date
+  ]]
 
-  # Add contract details
-  last_active <- add_contract_to_event(
-    events = last_active,
-    contracts = contracts,
-    keep_vars = keep_vars
-  )
-  data.table::setorderv(
-    last_active,
-    c(personnel_id_col, date_col, salary_col),
-    order = c(1L, 1L, -1L)
-  )
-  last_active <- last_active[, .SD[1L], by = c(personnel_id_col, date_col)]
-
-  first_pension <- add_contract_to_event(
-    events = first_pension,
-    contracts = contracts,
-    keep_vars = keep_vars
-  )
-  data.table::setorderv(
-    first_pension,
-    c(personnel_id_col, date_col, salary_col),
-    order = c(1L, 1L, -1L)
-  )
-  first_pension <- first_pension[, .SD[1L], by = c(personnel_id_col, date_col)]
-
-  # Compute replacement rate
-  # keep_vars are carried from last_active only (i.e. the individual's
-  # attributes at the point of retirement) to avoid .x/.y name collisions
-  # with first_pension, which typically has the same static attributes anyway.
-  active_cols <- c(personnel_id_col, date_col, salary_col, keep_vars)
-  active <- last_active[status == "last_active", ..active_cols]
-  data.table::setnames(
-    active,
-    c(date_col, salary_col),
-    c("ref_date_active", "last_salary")
-  )
-
-  pension <- first_pension[
-    status == "first_pension",
-    c(personnel_id_col, date_col, salary_col),
+  ### one pay per person and date: the highest, whose contract also gives the
+  ### keep_vars
+  pay <- contracts[
+    !is.na(get(salary_col)),
+    c(personnel_id_col, date_col, salary_col, keep_vars),
     with = FALSE
   ]
-  data.table::setnames(
-    pension,
-    c(date_col, salary_col),
-    c("ref_date_pension", "first_pension")
-  )
+  setnames(pay, c(personnel_id_col, date_col, salary_col), c("personnel_id", "ref_date", ".pay"))
+  setorderv(pay, c("personnel_id", "ref_date", ".pay"), order = c(1L, 1L, -1L))
+  pay <- unique(pay, by = c("personnel_id", "ref_date"))
 
-  ratio_dt <- merge(active, pension, by = personnel_id_col)
+  last_salary <- pay[, c("personnel_id", "ref_date", ".pay", keep_vars), with = FALSE]
+  setnames(last_salary, c("ref_date", ".pay"), c("ref_date_active", "last_salary"))
+  first_pension <- pay[, .(personnel_id, ref_date_pension = ref_date, first_pension = .pay)]
+
+  ratio_dt <- retirements[, .(personnel_id, ref_date_active, ref_date_pension)]
+  ratio_dt <- last_salary[ratio_dt, on = .(personnel_id, ref_date_active), nomatch = NULL]
+  ratio_dt <- first_pension[ratio_dt, on = .(personnel_id, ref_date_pension), nomatch = NULL]
   ratio_dt[, replacement_rate := first_pension / last_salary]
   ratio_dt <- ratio_dt[is.finite(replacement_rate)]
 
-  return(ratio_dt)
+  setcolorder(ratio_dt, c(
+    "personnel_id", "ref_date_active", "last_salary", keep_vars,
+    "ref_date_pension", "first_pension", "replacement_rate"
+  ))
+  setorderv(ratio_dt, c("personnel_id", "ref_date_active"))
+  setnames(ratio_dt, "personnel_id", personnel_id_col)
+
+  ratio_dt[]
 }
 
 # helpers ----------------------------------------------------------------

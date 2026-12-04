@@ -4,7 +4,7 @@
 \alias{compute_growth_decomposition}
 \alias{compute_growth_decomposition.data.frame}
 \alias{compute_growth_decomposition.tbl_dbi}
-\title{Compute growth decomposition of wagebill}
+\title{Compute growth decomposition of wage bill}
 \usage{
 compute_growth_decomposition(data, ...)
 
@@ -37,36 +37,48 @@ grouping. Must not include \code{ref_date}.}
 \code{"gross_salary_lcu"}.}
 
 \item{simplify}{Logical. If \code{TRUE} (default), return only \code{group_cols},
-\code{ref_date}, \code{transition_type} and the effect columns
+\code{ref_date}, \code{group_status} and the effect columns
 (\code{employment_effect}, \code{wage_effect}, \code{interaction_effect},
 \code{entry_effect}, \code{exit_effect}, \code{total_effect}). If \code{FALSE}, also return
-the intermediate columns (\code{headcount}, \code{wage}, \code{wagebill}, their lags,
+the intermediate columns (\code{workforce}, \code{wage}, \code{wagebill}, their lags,
 \code{delta_wage}, \code{is_observed} and \code{observed_lag}).
 \code{\link[=compute_wage_decomposition]{compute_wage_decomposition()}} requires \code{simplify = FALSE}.}
 }
 \value{
 A data.table (a lazy table for \code{tbl_dbi} input) with one row per
 group x reference date, containing the grouping columns, \code{ref_date},
-\code{transition_type} and the columns selected by \code{simplify}.
-\code{transition_type} is "start" (panel's first period), "continuing"
+\code{group_status} and the columns selected by \code{simplify}.
+\code{group_status} is "start" (panel's first period), "continuing"
 (observed this period and last), "entry" (observed this period but not
 last) or "exit" (not observed this period).
 }
 \description{
-Compute growth decomposition of wagebill
+Splits each group's change in wage bill into the part due to a change in
+its workforce, the part due to a change in its average wage, and the part
+due to both changing together.
 }
 \details{
-The function explains how each group's wagebill changes from one period
-to the next, decomposing the change into an effect due to headcount, an effect
-due to average pay, and an effect due to both moving together.
+\strong{Workforce, not headcount.} The workforce \eqn{N} counts every row
+of \code{data}: with contract data, every worker together with each of their
+contracts, so a person holding two contracts counts twice. This is what
+makes the wage bill identity \eqn{W = N \cdot C}{W = N * C} hold exactly,
+with \eqn{C} the average pay per row. Headcount, the number of distinct
+people from \code{\link[=compute_headcount]{compute_headcount()}}, is smaller whenever people hold
+several contracts, so it does not satisfy the identity.
+
+\strong{Entry and exit are about groups, not people.} A group enters when
+it has rows on a date but had none on the previous one, and exits when it
+has none left. These are not hires and separations, which describe people
+joining and leaving the public sector (see \code{\link[=compute_movement]{compute_movement()}}). A group
+can lose staff to separations and still be continuing.
 
 \strong{1. Building the panel.} Rows with a missing value in \code{measure_col}
 or any of \code{group_cols} are dropped. For each group \eqn{g} (a combination
 of \code{group_cols}) and period \eqn{t} (\code{ref_date}):
 \itemize{
-\item headcount \eqn{N_{g,t}}: number of records;
+\item workforce \eqn{N_{g,t}}: number of rows;
 \item wage \eqn{C_{g,t}}: mean of \code{measure_col};
-\item wagebill \eqn{W_{g,t} = \sum_i w_i = N_{g,t} \, C_{g,t}}{W = sum(w_i) = N * C}.
+\item wage bill \eqn{W_{g,t} = \sum_i w_i = N_{g,t} \, C_{g,t}}{W = sum(w_i) = N * C}.
 }
 Every group is then expanded to every \code{ref_date} in \code{data}. A group absent
 in a period gets \eqn{N = 0}, \eqn{W = 0} and \eqn{C} = \code{NA}, so gaps are
@@ -84,10 +96,10 @@ expanding the product gives us the following identity:
   \underbrace{\Delta N \, \Delta C}_{\text{interaction}}}{W_t - W_(t-1) = C_(t-1) * dN + N_(t-1) * dC + dN * dC}
 \itemize{
 \item \code{employment_effect} \eqn{= C_{t-1} \Delta N}{= C_(t-1) * dN}: the
-change had pay stayed at last period's average and only headcount
+change had pay stayed at last period's average and only workforce
 changed.
 \item \code{wage_effect} \eqn{= N_{t-1} \Delta C}{= N_(t-1) * dC}:
-the change had headcount stayed at last period's level and only
+the change had workforce stayed at last period's level and only
 average pay changed.
 \item \code{interaction_effect} \eqn{= \Delta N \, \Delta C}{= dN * dC}: the
 extra change from both moving at once (new staff paid the new
@@ -113,6 +125,6 @@ zero-effect "exit" rows during the gap, and one entry.
 apply to the row, so it always equals \eqn{W_t - W_{t-1}}{W_t - W_(t-1)}
 (with \eqn{W = 0} when unobserved). It is \code{NA} in the panel's first
 period ("start"), which has no baseline. Consequently, summing
-\code{total_effect} over time for a group recovers its wagebill in the last
-period minus its wagebill in the first period.
+\code{total_effect} over time for a group recovers its wage bill in the last
+period minus its wage bill in the first period.
 }

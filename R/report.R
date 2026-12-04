@@ -1,8 +1,8 @@
 #' Generate the standard HR report
 #'
-#' Produces an HTML or Word report with the standard workforce and wagebill
+#' Produces an HTML or Word report with the standard workforce and wage bill
 #' indicators: headcount, hires and separations, moves between
-#' establishments, the wagebill and its growth, average wages, and the
+#' establishments, the wage bill and its growth, average wages, and the
 #' composition and distribution of pay.
 #'
 #' @param contracts Data frame or remote database table (`tbl_dbi`) with the

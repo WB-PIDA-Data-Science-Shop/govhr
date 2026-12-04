@@ -46,10 +46,12 @@
 #'   \describe{
 #'     \item{duration_col, group_cols}{The duration (e.g. age) and grouping columns, as supplied.}
 #'     \item{status_col}{The outcome type this row's rate applies to --
-#'       \code{"active"} (stayed), an observed exit status (e.g.
-#'       \code{"pensioner"}), or the synthetic \code{"non-retirement-exit"}
+#'       \code{"active"} (stayed), \code{"pensioner"} (retired, as in
+#'       [detect_retirement()]), another exit status observed in the data
+#'       (e.g. \code{"deceased"}), or the synthetic \code{"separation"}
 #'       (someone who dropped out of the panel without an explicit exit
-#'       status). For a given age/group, these rows sum to 1.}
+#'       status). For a given age/group, these rows sum to 1. Before govhr
+#'       0.4.5, \code{"separation"} was labelled \code{"non-retirement-exit"}.}
 #'     \item{pop}{Total exposure: the number of person-periods active at the
 #'       start of a snapshot pair, summed across every pair that contributed
 #'       to this age/group.}
@@ -107,15 +109,19 @@
 #' \strong{How each person's T1 status is found.} All snapshot pairs are
 #' handled in one pass rather than one pair at a time. The panel is sorted
 #' once by person and snapshot, so each person's next record is simply the
-#' row below. A person active at T0 takes the status on that row as their
-#' outcome if it belongs to the same person at the very next snapshot;
-#' otherwise (no record at T1, or an \code{NA} status there) the outcome is
-#' \code{"non-retirement-exit"}. This avoids joining every snapshot pair on
+#' row below. A person active at T0 who is still active at T1 stayed. A
+#' person who exits retired if, as in [detect_retirement()], their first
+#' pensioner record after T0 comes before (or with) their next active record,
+#' however many snapshots later. Pension registration can lag the exit, so
+#' the retirement still counts in the T0-T1 interval, the one in which the
+#' person left. Any other exit takes the status at T1 as its outcome (e.g.
+#' \code{"deceased"}), or \code{"separation"} when there is no record at T1
+#' or its status is \code{NA}. This avoids joining every snapshot pair on
 #' \code{personnel_id_col}, which dominates the run time on large panels
 #' with character IDs.
 #'
 #' \strong{The outcome vocabulary is derived from the data.} Aside from the
-#' synthetic \code{"non-retirement-exit"} (assigned to anyone who drops out
+#' synthetic \code{"separation"} (assigned to anyone who drops out
 #' of the panel between snapshots without an explicit status change), every
 #' outcome type reported is simply whatever value \code{status_col} takes on
 #' in your data -- including \code{"active"} itself, so you get a stay
@@ -126,6 +132,24 @@
 #' shared by all snapshot pairs: a status observed in only some years still
 #' gets a (zero-count) row in every age/group, so all outcome rows of an
 #' age/group pool over the same exposure and sum to 1.
+#'
+#' \strong{Exits here and in [compute_movement()].} The \code{"pensioner"}
+#' exits are the retirements of [compute_retirement()], and the
+#' \code{"pensioner"} rate is the retirement rate. Every other exit is a
+#' separation in [compute_movement()], but here each status recorded at the
+#' next snapshot, such as \code{"deceased"}, is its own outcome, so
+#' \code{"separation"} holds only the people who are missing (or have no
+#' status) at the next snapshot. The separations of [compute_movement()] are
+#' therefore all the outcomes other than \code{"active"} and
+#' \code{"pensioner"} added together. If `status_col` itself records a
+#' \code{"separation"} status, those exits and the drop-outs are counted
+#' together in one \code{"separation"} row.
+#'
+#' \strong{Provisional separations.} Because a pension can be registered
+#' any time after the exit, a person who left shortly before the last
+#' snapshot and has no pensioner record yet counts as a separation. If the
+#' panel were extended with later snapshots, some of these separations could
+#' become retirements.
 #'
 #' \strong{Database tables.} For a \code{tbl_dbi}, the same steps run inside
 #' the database as SQL: each person's next record comes from a
@@ -142,10 +166,9 @@
 #' missing status last. Both methods keep the same row, whatever the order
 #' of the input rows.
 #'
-#' \strong{Caveat.} The literal string \code{"active"} is currently
-#' hardcoded as the value of \code{status_col} that defines who is exposed
-#' to risk -- unlike the exit-side vocabulary, this one value is assumed
-#' rather than derived.
+#' \strong{Caveat.} Two values of \code{status_col} are assumed rather than
+#' derived: \code{"active"}, which defines who is exposed to risk, and
+#' \code{"pensioner"}, which marks a retirement, as in [detect_retirement()].
 #'
 #' @examples
 #' \dontrun{
@@ -237,7 +260,7 @@ estimate_decrement_rates.data.frame <- function(personnel,
   ### the panel should be unique at personnel_id/ref_date level (enforced by
   ### QC upstream). once sorted, a duplicate is a row whose previous row is
   ### the same person at the same snapshot -- detectable for free here. left
-  ### in, a duplicate would be miscounted as a non-retirement-exit, so keep
+  ### in, a duplicate would be miscounted as a separation, so keep
   ### one row per person and snapshot: the first by status, as the database
   ### method and build_survival_panel() do, so the result does not depend on
   ### the order of the input rows
@@ -249,14 +272,18 @@ estimate_decrement_rates.data.frame <- function(personnel,
   }
 
   ### each row's outcome is the status on the row below if that row is the
-  ### same person at the very next snapshot; otherwise (no record at the
-  ### next snapshot, or an NA status there) they left outside of retirement
-  panel[, .outcome := data.table::fifelse(
-    .next_gap == 1L,
-    data.table::shift(.status, type = "lead"),
-    NA_character_
+  ### same person at the very next snapshot. an exit is a retirement as in
+  ### detect_retirement(), however late the pension is registered, so that
+  ### the two count the same retirements. any other exit with no status at
+  ### the next snapshot is a separation
+  .flag_retirement_ahead(panel)
+  panel[, .next_status := data.table::shift(.status, type = "lead")]
+  panel[, .outcome := data.table::fcase(
+    .next_gap %in% 1L & .next_status %in% "active", "active",
+    .retires, "pensioner",
+    .next_gap %in% 1L & !is.na(.next_status), .next_status,
+    default = "separation"
   )]
-  panel[is.na(.outcome), .outcome := "non-retirement-exit"]
 
   ### the exposure cohort: everyone active in any snapshot but the last,
   ### keeping only the columns the counts below need
@@ -349,11 +376,13 @@ estimate_decrement_rates.tbl_dbi <- function(personnel,
 
   ### number the snapshots, then read each person's next record with a
   ### LEAD() window ordered by snapshot -- the SQL counterpart of sorting by
-  ### person and snapshot and looking at the row below. ages are floored
+  ### person and snapshot and looking at the row below. retirements follow
+  ### detect_retirement(), as in the data.frame method. ages are floored
   ### before casting, matching as.integer() in R (a bare SQL cast rounds)
   n_snaps <- length(all_dates)
   cohort <- panel |>
     inner_join(snaps, by = ".ref") |>
+    .flag_retirement_ahead_dbi(".snap") |>
     group_by(.pid) |>
     dbplyr::window_order(.snap) |>
     mutate(.next_snap = lead(.snap), .next_status = lead(.status)) |>
@@ -362,8 +391,10 @@ estimate_decrement_rates.tbl_dbi <- function(personnel,
     mutate(
       !!duration_col := as.integer(floor(.data[[duration_col]])),
       .outcome = case_when(
+        .next_snap == .snap + 1L & .next_status == "active" ~ "active",
+        .retires ~ "pensioner",
         .next_snap == .snap + 1L & !is.na(.next_status) ~ .next_status,
-        TRUE ~ "non-retirement-exit"
+        TRUE ~ "separation"
       )
     )
 
@@ -413,15 +444,50 @@ estimate_decrement_rates.default <- function(personnel, ...) {
 ### drift apart (the duplicate warning, .warn_duplicates(), is in utils.R).
 ### the outcome vocabulary is every status observed at any snapshot that can
 ### be a t1 (i.e. all but the first), plus the synthetic
-### "non-retirement-exit". it is shared by all snapshot pairs, so every
+### "separation". it is shared by all snapshot pairs, so every
 ### outcome row of an age/group pools over the same exposure and the rates
 ### sum to 1 -- even for a status that only shows up in some years
 #' @noRd
 .decrement_outcome_types <- function(t1_statuses) {
   union(
     sort(unique(as.character(t1_statuses[!is.na(t1_statuses)]))),
-    "non-retirement-exit"
+    "separation"
   )
+}
+
+#' Relabel the deprecated "non-retirement-exit" outcome as "separation"
+#'
+#' Decrement tables built before govhr 0.4.5 label separations
+#' `"non-retirement-exit"`. They are relabelled, with a deprecation warning,
+#' so that they still smooth like tables built now.
+#'
+#' @param decrements A data.table shaped like the output of
+#'   [estimate_decrement_rates()].
+#' @param status_col The outcome-type column of `decrements`.
+#'
+#' @returns `decrements`, with `"non-retirement-exit"` in `status_col` replaced
+#'   by `"separation"`. A copy when anything is replaced, so the caller's
+#'   table is never modified.
+#'
+#' @keywords internal
+#' @noRd
+.recode_legacy_separation <- function(decrements, status_col) {
+  legacy <- decrements[[status_col]] %in% "non-retirement-exit"
+  if (!any(legacy)) {
+    return(decrements)
+  }
+
+  lifecycle::deprecate_warn(
+    when = "0.4.5",
+    what = I('The `"non-retirement-exit"` outcome of `estimate_decrement_rates()`'),
+    with = I('`"separation"`')
+  )
+
+  ### as.data.table() returns a data.table input as is, so set() on it would
+  ### edit the caller's table
+  decrements <- data.table::copy(decrements)
+  data.table::set(decrements, i = which(legacy), j = status_col, value = "separation")
+  decrements
 }
 
 
@@ -559,6 +625,7 @@ smooth_decrement_rates <- function(decrements,
   ### per age/group/status), and loess has to run in R anyway. collect() is
   ### a no-op for data frames
   decrements <- as.data.table(collect(decrements))
+  decrements <- .recode_legacy_separation(decrements, status_col)
 
   ### the age grid to graduate onto: the full observed age range within
   ### each group, computed once across all outcome types (not per-status)

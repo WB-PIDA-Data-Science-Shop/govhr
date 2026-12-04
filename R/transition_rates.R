@@ -1,5 +1,5 @@
 
-#' Estimate movement baseline from panel data
+#' Estimate transition rates from panel data
 #'
 #' @description
 #' Analyzes longitudinal panel data to compute empirical transition probabilities
@@ -13,14 +13,14 @@
 #'
 #' To obtain a single averaged rate across all periods, aggregate the result:
 #' \preformatted{
-#' result[, .(movement_rate = mean(movement_rate)), by = .(from_group, to_group)]
+#' result[, .(transition_rate = mean(transition_rate)), by = .(from_group, to_group)]
 #' }
 #'
 #' @param contracts A data frame (data.table, data.frame or tibble) or a remote
 #'   database table (\code{tbl_dbi}, e.g. DuckDB) of contract data in long
 #'   (panel) format. Must contain \code{ref_date_col} for panel snapshot
 #'   identification.
-#' @param group_cols A character vector. One or more columns defining the movement
+#' @param group_cols A character vector. One or more columns defining the
 #'   states between which transitions are measured
 #'   (e.g., \code{c("est_id", "paygrade")} or \code{c("paygrade")}). Values
 #'   are concatenated into a single state label when multiple columns are
@@ -51,7 +51,7 @@
 #'       start of the period (T0).}
 #'     \item{to_group}{Character. Concatenated \code{group_cols} state at the
 #'       end of the period (T1).}
-#'     \item{movement_rate}{Numeric. Empirical transition probability for this
+#'     \item{transition_rate}{Numeric. Empirical transition probability for this
 #'       specific period pair: \eqn{n\_moves / n\_pop}.}
 #'     \item{from_period}{Date. Snapshot date at the start of the period (T0).}
 #'     \item{to_period}{Date. Snapshot date at the end of the period (T1).}
@@ -105,16 +105,16 @@
 #'
 #' @keywords internal
 #' @export
-estimate_movement_rates <- function(contracts, ...) {
-  UseMethod("estimate_movement_rates")
+estimate_transition_rates <- function(contracts, ...) {
+  UseMethod("estimate_transition_rates")
 }
 
-#' @rdname estimate_movement_rates
+#' @rdname estimate_transition_rates
 #' @importFrom data.table := as.data.table setnames setkeyv
 #' @importFrom rlang check_dots_empty
 #' @importFrom stats complete.cases median
 #' @export
-estimate_movement_rates.data.frame <- function(
+estimate_transition_rates.data.frame <- function(
   contracts,
   group_cols,
   personnel_id_col = "personnel_id",
@@ -126,7 +126,7 @@ estimate_movement_rates.data.frame <- function(
   ...
 ) {
   rlang::check_dots_empty()
-  .check_movement_args(
+  .check_transition_rate_args(
     contracts, group_cols,
     c(ref_date_col, personnel_id_col, group_cols, start_date_col,
       end_date_col, contract_type_col),
@@ -218,24 +218,24 @@ estimate_movement_rates.data.frame <- function(
 
   out[pop, n_pop := i.n_pop, on = c(".snap", "from_group")]
   out[, `:=`(
-    movement_rate = n_moves / n_pop,
+    transition_rate = n_moves / n_pop,
     from_period = all_dates[.snap],
     to_period = all_dates[.snap + 1L]
   )]
 
-  out <- out[, .movement_output_cols(salary_col), with = FALSE]
+  out <- out[, .transition_rate_output_cols(salary_col), with = FALSE]
   data.table::setkeyv(out, c("from_group", "to_group", "from_period", "to_period"))
   out[]
 }
 
-#' @rdname estimate_movement_rates
+#' @rdname estimate_transition_rates
 #' @importFrom dplyr across all_of any_of arrange case_when coalesce collect
 #'   count distinct filter group_by inner_join left_join mutate n pull rename
 #'   select summarise
 #' @importFrom rlang .data check_dots_empty
 #' @importFrom stats median
 #' @export
-estimate_movement_rates.tbl_dbi <- function(
+estimate_transition_rates.tbl_dbi <- function(
   contracts,
   group_cols,
   personnel_id_col = "personnel_id",
@@ -247,7 +247,7 @@ estimate_movement_rates.tbl_dbi <- function(
   ...
 ) {
   rlang::check_dots_empty()
-  .check_movement_args(
+  .check_transition_rate_args(
     contracts, group_cols,
     c(ref_date_col, personnel_id_col, group_cols, start_date_col,
       end_date_col, contract_type_col),
@@ -366,25 +366,61 @@ estimate_movement_rates.tbl_dbi <- function(
     filter(from_group != to_group, from_group != "NA", to_group != "NA") |>
     left_join(pop, by = c(".snap", "from_group")) |>
     inner_join(periods, by = ".snap") |>
-    mutate(movement_rate = as.double(n_moves) / n_pop) |>
-    select(all_of(.movement_output_cols(salary_col))) |>
+    mutate(transition_rate = as.double(n_moves) / n_pop) |>
+    select(all_of(.transition_rate_output_cols(salary_col))) |>
     arrange(from_group, to_group, from_period, to_period)
 }
 
-#' @rdname estimate_movement_rates
+#' @rdname estimate_transition_rates
 #' @export
-estimate_movement_rates.default <- function(contracts, ...) {
+estimate_transition_rates.default <- function(contracts, ...) {
   stop_unsupported_data(contracts, "contracts")
+}
+
+#' Estimate movement rates from panel data
+#'
+#' @description
+#' `r lifecycle::badge("deprecated")`
+#'
+#' This function is deprecated. Use [estimate_transition_rates()] instead: in
+#' govhr, a movement is a hire or a separation, while a move between groups is
+#' a transition.
+#'
+#' @param contracts,... Passed to [estimate_transition_rates()].
+#'
+#' @returns The output of [estimate_transition_rates()], with its
+#'   `transition_rate` column named `movement_rate`, as before.
+#'
+#' @importFrom dplyr rename
+#' @keywords internal
+#' @export
+estimate_movement_rates <- function(contracts, ...) {
+  lifecycle::deprecate_warn(
+    when = "0.4.5",
+    what = "estimate_movement_rates()",
+    with = "estimate_transition_rates()"
+  )
+
+  rates <- estimate_transition_rates(contracts, ...)
+
+  ### setnames() renames in place, so the data.table keeps its key, which
+  ### rename() would drop
+  if (data.table::is.data.table(rates)) {
+    data.table::setnames(rates, "transition_rate", "movement_rate")
+    return(rates[])
+  }
+
+  rename(rates, movement_rate = "transition_rate")
 }
 
 ### shared by the data.frame and tbl_dbi methods, so they validate and shape
 ### their output identically
 
 #' @noRd
-.check_movement_args <- function(contracts, group_cols, required_cols, salary_col) {
+.check_transition_rate_args <- function(contracts, group_cols, required_cols, salary_col) {
   if (is.null(group_cols) || length(group_cols) == 0) {
     stop(
-      "group_cols must be specified for movement baseline estimation",
+      "group_cols must be specified to estimate transition rates",
       call. = FALSE
     )
   }
@@ -405,9 +441,9 @@ estimate_movement_rates.default <- function(contracts, ...) {
 }
 
 #' @noRd
-.movement_output_cols <- function(salary_col) {
+.transition_rate_output_cols <- function(salary_col) {
   c(
-    "from_group", "to_group", "movement_rate", "from_period", "to_period",
+    "from_group", "to_group", "transition_rate", "from_period", "to_period",
     "n_pop", "n_moves",
     if (!is.null(salary_col)) {
       c("mean_salary_t0", "mean_salary_t1", "mean_salary_change",

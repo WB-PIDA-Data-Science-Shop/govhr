@@ -36,3 +36,23 @@ p7,2023-01-01,pensioner,A
 ",
   colClasses = c(ref_date = "Date")
 )
+
+# retirement_panel plus p8, who retires in 2020, is rehired in 2022 and
+# retires again in 2023, with an age and a tenure so that
+# estimate_decrement_rates() and build_survival_panel() can run on it. used
+# to check that they count the same retirements as detect_retirement()
+#
+# by detect_retirement(): retirements of p1 (2021), p5, p6, p8 (2020) and p7,
+# p8 (2022); separations of p2 and p7 (2020)
+retirement_paths_panel <- function() {
+  rehired <- data.frame(
+    personnel_id = "p8",
+    ref_date = as.Date(c("2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01")),
+    employment_status = c("active", "pensioner", "active", "pensioner"),
+    unit = "A"
+  )
+  panel <- rbind(retirement_panel, rehired)
+  panel$age <- 50L
+  panel$tenure <- 1
+  panel
+}

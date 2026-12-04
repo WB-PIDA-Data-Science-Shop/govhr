@@ -9,9 +9,9 @@ test_that("mid-panel gap produces exit then entry, not a fabricated collapse", {
   res <- compute_growth_decomposition(d, group_cols = "dept")
   res <- res[res$dept == "A", ]
 
-  expect_equal(res[res$ref_date == as.Date("2021-01-01"), "transition_type"] |> dplyr::pull(), "exit")
-  expect_equal(res[res$ref_date == as.Date("2022-01-01"), "transition_type"] |> dplyr::pull(), "exit")
-  expect_equal(res[res$ref_date == as.Date("2023-01-01"), "transition_type"] |> dplyr::pull(), "entry")
+  expect_equal(res[res$ref_date == as.Date("2021-01-01"), "group_status"] |> dplyr::pull(), "exit")
+  expect_equal(res[res$ref_date == as.Date("2022-01-01"), "group_status"] |> dplyr::pull(), "exit")
+  expect_equal(res[res$ref_date == as.Date("2023-01-01"), "group_status"] |> dplyr::pull(), "entry")
 
   expect_equal(res[res$ref_date == as.Date("2021-01-01"), "exit_effect"] |> dplyr::pull(), -100000)
   expect_equal(res[res$ref_date == as.Date("2023-01-01"), "entry_effect"] |> dplyr::pull(), 130000)
@@ -38,8 +38,8 @@ test_that("a group entering mid-panel is classified entry, not a fabricated coll
   res <- compute_growth_decomposition(d, group_cols = "dept")
   b_2020 <- res[res$dept == "B" & res$ref_date == as.Date("2020-01-01"), ]
   b_2021 <- res[res$dept == "B" & res$ref_date == as.Date("2021-01-01"), ]
-  expect_equal(b_2020$transition_type, "exit")     # dept B didn't exist yet
-  expect_equal(b_2021$transition_type, "entry")   # first real appearance
+  expect_equal(b_2020$group_status, "exit")     # dept B didn't exist yet
+  expect_equal(b_2021$group_status, "entry")   # first real appearance
   expect_equal(b_2021$entry_effect, 50000)
 })
 
@@ -51,7 +51,7 @@ test_that("the very first period in the panel is 'start', not 'entry' (left-cens
   )
   res <- compute_growth_decomposition(d, group_cols = "dept")
   first_row <- res[res$ref_date == as.Date("2020-01-01"), ]
-  expect_equal(first_row$transition_type, "start")
+  expect_equal(first_row$group_status, "start")
   expect_true(is.na(first_row$total_effect))
   expect_true(is.na(first_row$entry_effect))  # not conflated with a genuine entry
 })
@@ -63,7 +63,7 @@ test_that("a balanced panel is entirely 'continuing' after the first period", {
     gross_salary_lcu = c(100000, 105000, 110000)
   )
   res <- compute_growth_decomposition(d, group_cols = "dept")
-  expect_equal(res$transition_type, c("start", "continuing", "continuing"))
+  expect_equal(res$group_status, c("start", "continuing", "continuing"))
   expect_true(all(is.na(res$entry_effect)))
   expect_true(all(is.na(res$exit_effect)))
 })
@@ -77,8 +77,8 @@ test_that("a multi-period gap has no 'gap' label -- only entry/exit", {
   )
   res <- compute_growth_decomposition(d, group_cols = "dept")
   res <- res[res$dept == "A", ]
-  expect_false("gap" %in% res$transition_type)
-  types <- setNames(res$transition_type, as.character(res$ref_date))
+  expect_false("gap" %in% res$group_status)
+  types <- setNames(res$group_status, as.character(res$ref_date))
   expect_equal(unname(types["2021-01-01"]), "exit")
   expect_equal(unname(types["2022-01-01"]), "exit")
   expect_equal(unname(types["2023-01-01"]), "entry")
@@ -135,7 +135,7 @@ test_that("pure within-group raises with no reallocation shows up entirely as wi
     dept = rep(c("A", "B"), c(200, 200)),
     ref_date = rep(as.Date(c("2020-01-01", "2021-01-01")), c(100, 100)) |> rep(2),
     gross_salary_lcu = c(rep(1000, 100), rep(1100, 100),   # dept A raised
-                          rep(2000, 100), rep(2200, 100))  # dept B raised, same headcount
+                          rep(2000, 100), rep(2200, 100))  # dept B raised, same workforce
   )
   gd <- compute_growth_decomposition(raw, group_cols = "dept", simplify = FALSE)
   wd <- compute_wage_decomposition(gd, simplify = FALSE)
@@ -199,7 +199,7 @@ test_that("simplify = TRUE returns only group, date, transition type and effects
   )
   res <- compute_growth_decomposition(d, group_cols = "dept")
   expect_equal(names(res), c(
-    "dept", "ref_date", "transition_type", "employment_effect",
+    "dept", "ref_date", "group_status", "employment_effect",
     "wage_effect", "interaction_effect", "entry_effect",
     "exit_effect", "total_effect"
   ))
@@ -214,7 +214,7 @@ test_that("simplify = FALSE returns the same columns as the tbl_dbi method", {
   )
   res <- compute_growth_decomposition(d, group_cols = "dept", simplify = FALSE)
   expect_equal(names(res), c(
-    "dept", "ref_date", "transition_type", "headcount", "headcount_lag",
+    "dept", "ref_date", "group_status", "workforce", "workforce_lag",
     "wage", "wage_lag", "employment_effect", "wage_effect",
     "interaction_effect", "entry_effect", "delta_wage", "exit_effect",
     "total_effect", "wagebill", "wagebill_lag", "is_observed", "observed_lag"
@@ -229,7 +229,7 @@ test_that("reference dates absent from the whole data are not added", {
   )
   res <- compute_growth_decomposition(d, group_cols = "dept")
   expect_equal(res$ref_date, as.Date(c("2020-01-01", "2023-01-01")))
-  expect_equal(res$transition_type, c("start", "continuing"))
+  expect_equal(res$group_status, c("start", "continuing"))
   expect_equal(res$total_effect[2], 30000)
 })
 
@@ -240,7 +240,7 @@ test_that("month-end reference dates do not create spurious periods", {
     gross_salary_lcu = c(1, 2, 3)
   )
   res <- compute_growth_decomposition(d, group_cols = "dept")
-  expect_equal(res$transition_type, c("start", "continuing", "continuing"))
+  expect_equal(res$group_status, c("start", "continuing", "continuing"))
 })
 
 test_that("compute_wage_decomposition simplify = TRUE keeps only group, date and effects", {
@@ -258,5 +258,5 @@ test_that("compute_wage_decomposition simplify = TRUE keeps only group, date and
   ))
   full <- compute_wage_decomposition(gd, group_cols = "country", simplify = FALSE)
   expect_equal(full$total_effect, wd$total_effect)
-  expect_true(all(c("total_headcount_lag", "avg_wage_lag") %in% names(full)))
+  expect_true(all(c("total_workforce_lag", "avg_wage_lag") %in% names(full)))
 })

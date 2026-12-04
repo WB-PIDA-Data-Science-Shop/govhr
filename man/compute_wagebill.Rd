@@ -4,7 +4,7 @@
 \alias{compute_wagebill}
 \alias{compute_wagebill.data.frame}
 \alias{compute_wagebill.tbl_dbi}
-\title{Compute the wagebill}
+\title{Compute the wage bill}
 \usage{
 compute_wagebill(data, ...)
 
@@ -52,14 +52,14 @@ input; a lazy table for \code{tbl_dbi} input (use \code{\link[dplyr:collect]{dpl
 it into memory).
 }
 \description{
-Computes the wagebill (total pay) for each group within each reference
+Computes the wage bill (total pay) for each group within each reference
 group, usually a reference date. It also reports each group's share of its
-reference group's total wagebill, and how much the wagebill grew since the
+reference group's total wage bill, and how much the wage bill grew since the
 previous reference date.
 }
 \details{
 Missing wage values are skipped when adding up. If every wage value for a
-group in a reference group is missing, its wagebill is \code{NA} rather than 0,
+group in a reference group is missing, its wage bill is \code{NA} rather than 0,
 so missing data is not mistaken for zero pay.
 
 Growth follows each group from one reference date to the next, separately
@@ -72,7 +72,7 @@ no records on a date gets \code{wagebill = NA}, so gaps stay visible instead of
 disappearing. Rows with a missing group value are kept as their own group.
 
 \code{wagebill_growth} is \code{NA} on the first reference date, and whenever the
-current or previous wagebill is \code{NA}.
+current or previous wage bill is \code{NA}.
 }
 \examples{
 compute_wagebill(
@@ -82,6 +82,6 @@ compute_wagebill(
 
 }
 \seealso{
-\code{\link[=compute_growth_decomposition]{compute_growth_decomposition()}} to split wagebill changes into
-the part due to headcount and the part due to average pay.
+\code{\link[=compute_growth_decomposition]{compute_growth_decomposition()}} to split wage bill changes into
+the part due to workforce and the part due to average pay.
 }

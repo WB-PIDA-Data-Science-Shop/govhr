@@ -45,7 +45,7 @@ test_that("renders an HTML report with every section", {
   expect_equal(normalizePath(report), normalizePath(output))
 
   html <- paste(readLines(output, warn = FALSE), collapse = "\n")
-  for (section in c("Headcount", "Hires and separations", "Total wagebill", "Pay distribution")) {
+  for (section in c("Headcount", "Hires and separations", "Total wage bill", "Pay distribution")) {
     expect_match(html, section, fixed = TRUE)
   }
 })

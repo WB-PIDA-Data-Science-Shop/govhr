@@ -20,7 +20,7 @@ make_snap <- function(personnel_id, ref_date, age, status, ...) {
 #   P1, P2: active at 60 -> P1 retires, P2 stays active
 #   P3: ALREADY a pensioner at t0 (age 65) and remains one at t1 -- must never
 #       contribute to exposure or exits (the persistent-pensioner bug)
-#   P4: active at 30 -> drops out of the panel entirely by t1 (non-retirement-exit)
+#   P4: active at 30 -> drops out of the panel entirely by t1 (separation)
 #   P5: active at 45 -> explicit "deceased" status at t1 (agnostic-vocabulary check)
 decrement_pair_panel <- function() {
   data.table::rbindlist(list(
@@ -147,15 +147,15 @@ for (backend in backends) {
     # - every exposed age/group has a row per outcome, zeros included, and
     #   its rates sum to 1
     out <- run_decrements(backend, decrement_pair_panel(), "gender")
-    outcomes <- c("active", "deceased", "non-retirement-exit", "pensioner")
+    outcomes <- c("active", "deceased", "pensioner", "separation")
     expected <- data.table::data.table(
       age = rep(c(30L, 45L, 60L), each = 4),
       gender = rep(c("F", "M", "M"), each = 4),
       employment_status = rep(outcomes, 3),
       pop = rep(c(1L, 1L, 2L), each = 4),
-      exits = c(0L, 0L, 1L, 0L,
+      exits = c(0L, 0L, 0L, 1L,
                 0L, 1L, 0L, 0L,
-                1L, 0L, 0L, 1L),
+                1L, 0L, 1L, 0L),
       n_periods = 1L
     )
     expected[, decrement_rate := exits / pop]
@@ -211,12 +211,12 @@ for (backend in backends) {
     expect_equal(out$n_periods, rep(2L, 4))
     expect_equal(
       out[, stats::setNames(exits, employment_status)],
-      c(active = 5L, deceased = 1L, `non-retirement-exit` = 0L, pensioner = 1L)
+      c(active = 5L, deceased = 1L, pensioner = 1L, separation = 0L)
     )
     expect_equal(sum(out$decrement_rate), 1)
   })
 
-  test_that(paste0("a person missing from the next snapshot is a non-retirement-exit, even if they reappear later (", backend, ")"), {
+  test_that(paste0("a person missing from the next snapshot is a separation, even if they reappear later (", backend, ")"), {
     # P2 is absent at 2021 and back at 2022: the 2020 -> 2021 pair must count
     # an exit, and the 2021 -> 2022 pair must not count P2 as exposed at all
     panel <- data.table::rbindlist(list(
@@ -226,20 +226,51 @@ for (backend in backends) {
     ))
     out <- run_decrements(backend, panel)
 
-    expect_equal(out[age == 40 & employment_status == "non-retirement-exit"]$exits, 1L)
+    expect_equal(out[age == 40 & employment_status == "separation"]$exits, 1L)
     expect_equal(out[age == 40]$pop, rep(2L, nrow(out[age == 40])))
     expect_equal(out[age == 41]$pop, rep(1L, nrow(out[age == 41])))
     expect_false(42L %in% out$age)  # last snapshot is never exposure
   })
 
-  test_that(paste0("an NA status at the next snapshot is a non-retirement-exit (", backend, ")"), {
+  test_that(paste0("an NA status at the next snapshot is a separation (", backend, ")"), {
     panel <- data.table::rbindlist(list(
       make_snap(c("P1", "P2"), "2020-01-01", 40L, "active"),
       make_snap(c("P1", "P2"), "2021-01-01", 41L, c("active", NA))
     ))
     out <- run_decrements(backend, panel)
-    expect_equal(out[employment_status == "non-retirement-exit"]$exits, 1L)
+    expect_equal(out[employment_status == "separation"]$exits, 1L)
     expect_false(anyNA(out$employment_status))
+  })
+
+  test_that(paste0("a pension registered late is a retirement at the age the person left (", backend, ")"), {
+    # P1 leaves after 2020 and is first seen as a pensioner in 2022; Z keeps
+    # every snapshot populated
+    panel <- data.table::rbindlist(list(
+      make_snap(c("P1", "Z"), "2020-01-01", c(60L, 30L), "active"),
+      make_snap("Z", "2021-01-01", 31L, "active"),
+      make_snap(c("P1", "Z"), "2022-01-01", c(62L, 32L), c("pensioner", "active"))
+    ))
+    out <- run_decrements(backend, panel)
+
+    expect_equal(out[age == 60 & employment_status == "pensioner"]$exits, 1L)
+    expect_equal(out[age == 60 & employment_status == "separation"]$exits, 0L)
+  })
+
+  test_that(paste0("exits match the retirements and separations of detect_workforce_flows() (", backend, ")"), {
+    # covers a pension registered late (p6), a return before any pension
+    # (p7), a pension drawn while active (p4) and retiring twice (p8)
+    panel <- retirement_paths_panel()
+    expect_warning(out <- run_decrements(backend, panel), "duplicate rows")
+
+    flows <- detect_workforce_flows(panel)
+    other_exits <- out[!employment_status %in% c("active", "pensioner")]
+
+    expect_equal(
+      out[employment_status == "pensioner"]$exits,
+      sum(flows[["retirement"]], na.rm = TRUE)
+    )
+    expect_equal(sum(other_exits$exits), sum(flows[["separation"]], na.rm = TRUE))
+    expect_equal(out[employment_status == "pensioner"]$exits, 6L)
   })
 
   test_that(paste0("NA values in group_cols form their own group (", backend, ")"), {
@@ -429,6 +460,19 @@ test_that("group_cols = NULL works (regression: on = group_cols join used to fai
   panel <- gapped_panel()
   raw <- estimate_decrement_rates(panel, "age", "employment_status", "personnel_id", "ref_date", NULL)
   expect_error(smooth_decrement_rates(raw, "age", "employment_status", NULL), NA)
+})
+
+test_that("smooth_decrement_rates() relabels the deprecated non-retirement-exit outcome", {
+  raw <- estimate_decrement_rates(gapped_panel(), "age", "employment_status", "personnel_id", "ref_date", NULL)
+  legacy <- data.table::copy(raw)
+  legacy[employment_status == "separation", employment_status := "non-retirement-exit"]
+  before <- data.table::copy(legacy)
+
+  lifecycle::expect_deprecated(
+    sm <- smooth_decrement_rates(legacy, "age", "employment_status", NULL)
+  )
+  expect_equal(sm, smooth_decrement_rates(raw, "age", "employment_status", NULL))
+  expect_equal(legacy, before)
 })
 
 test_that("smooth_decrement_rates() accepts the lazy duckdb output of estimate_decrement_rates()", {
