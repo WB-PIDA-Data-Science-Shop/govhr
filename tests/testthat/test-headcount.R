@@ -68,3 +68,50 @@ test_that("compute_headcount shares headcount within several reference columns",
     expected
   )
 })
+
+# A `forecast_start` column is the same on every row, so keeping it must not
+# change any count or share, on either backend.
+test_that("compute_headcount keeps forecast_start without changing the counts", {
+  hr_marked <- hr
+  hr_marked[["forecast_start"]] <- as.Date("2020-01-01")
+
+  reference_group_cols <- c("ref_date", "country")
+
+  headcount <- compute_headcount(
+    hr_marked,
+    group_cols = "gender",
+    reference_group_cols = reference_group_cols
+  )
+
+  expect_equal(tidy_headcount(headcount), expected)
+  expect_equal(
+    headcount[["forecast_start"]],
+    rep(as.Date("2020-01-01"), nrow(expected))
+  )
+
+  # without the column the result has no extra column
+  expect_false(
+    "forecast_start" %in% names(compute_headcount(hr, group_cols = "gender"))
+  )
+
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+
+  con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "hr_marked", hr_marked)
+
+  headcount_db <- dplyr::collect(
+    compute_headcount(
+      dplyr::tbl(con, "hr_marked"),
+      group_cols = "gender",
+      reference_group_cols = reference_group_cols
+    )
+  )
+
+  expect_equal(tidy_headcount(headcount_db), expected)
+  expect_equal(
+    headcount_db[["forecast_start"]],
+    rep(as.Date("2020-01-01"), nrow(expected))
+  )
+})

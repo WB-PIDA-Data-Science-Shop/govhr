@@ -14,7 +14,9 @@ plot_trend(
 }
 \arguments{
 \item{data}{Data frame with \code{ref_date} and the y-axis column, as returned by
-\code{\link[=compute_trend_summary]{compute_trend_summary()}} and optionally \code{\link[=apply_baseline_index]{apply_baseline_index()}}.}
+\code{\link[=compute_trend_summary]{compute_trend_summary()}} and optionally \code{\link[=apply_baseline_index]{apply_baseline_index()}}.
+May also have a \code{forecast_start} column: the date a forecast begins, the
+same on every row.}
 
 \item{group_col}{Character. Column to group by, or \code{"ref_date"} for no
 grouping.}
@@ -34,4 +36,11 @@ A ggplot2 object.
 Draws a line-and-point chart of the measure over \code{ref_date}, one coloured
 series per group. When \code{toggle_growth} is \code{TRUE} the y-axis is formatted as a
 baseline index with a dashed reference line at 100.
+}
+\details{
+When \code{data} has a \code{forecast_start} column, the chart marks the forecast: the
+line is solid up to that date and dashed after it, with a dashed grey
+vertical line at the date and a note in the x-axis label. The data is
+expected to have dates on both sides of \code{forecast_start}, and a row at that
+date for the two lines to join.
 }

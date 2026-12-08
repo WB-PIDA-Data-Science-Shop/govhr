@@ -26,8 +26,16 @@ group_color_scale <- function(values) {
 #' series per group. When `toggle_growth` is `TRUE` the y-axis is formatted as a
 #' baseline index with a dashed reference line at 100.
 #'
+#' When `data` has a `forecast_start` column, the chart marks the forecast: the
+#' line is solid up to that date and dashed after it, with a dashed grey
+#' vertical line at the date and a note in the x-axis label. The data is
+#' expected to have dates on both sides of `forecast_start`, and a row at that
+#' date for the two lines to join.
+#'
 #' @param data Data frame with `ref_date` and the y-axis column, as returned by
 #'   [compute_trend_summary()] and optionally [govhr::apply_baseline_index()].
+#'   May also have a `forecast_start` column: the date a forecast begins, the
+#'   same on every row.
 #' @param group_col Character. Column to group by, or `"ref_date"` for no
 #'   grouping.
 #' @param toggle_growth Logical. Format the y-axis as a baseline index. Default
@@ -38,22 +46,52 @@ group_color_scale <- function(values) {
 #'
 #' @returns A ggplot2 object.
 #'
-#' @importFrom ggplot2 aes geom_hline geom_line geom_point ggplot scale_y_continuous xlab ylab
+#' @importFrom dplyr filter
+#' @importFrom ggplot2 aes geom_hline geom_line geom_point geom_vline ggplot scale_y_continuous xlab ylab
 #' @importFrom scales cut_short_scale label_number
 #' @export
-plot_trend <- function(
-  data,
-  group_col,
-  toggle_growth = FALSE,
-  y_col = "value",
-  y_label = "Value"
-) {
-  plot <- data |>
-    ggplot2::ggplot(
-      ggplot2::aes(x = .data[["ref_date"]], y = .data[[y_col]])
-    ) +
-    ggplot2::geom_line() +
-    ggplot2::xlab("Time")
+plot_trend <- function(data,
+                       group_col,
+                       toggle_growth = FALSE,
+                       y_col = "value",
+                       y_label = "Value") {
+  
+  ## check if we have a forecast_start column, 
+  ## if so we will split the data into two parts
+  
+  if ("forecast_start" %in% names(data)) {
+    forecast_start <- data[["forecast_start"]][1]
+
+    # the start date is in both parts, so the two lines join
+    observed <- dplyr::filter(data, .data[["ref_date"]] <= forecast_start)
+    forecast <- dplyr::filter(data, .data[["ref_date"]] >= forecast_start)
+
+    plot <- observed |>
+      ggplot2::ggplot(
+        ggplot2::aes(x = .data[["ref_date"]], y = .data[[y_col]])
+      ) +
+      ggplot2::geom_line() +
+      ggplot2::geom_line(
+        data = forecast,
+        linetype = "dashed",
+        show.legend = FALSE
+      ) +
+      ggplot2::geom_vline(
+        xintercept = forecast_start,
+        linetype = "dashed",
+        colour = "grey40"
+      ) +
+      ggplot2::xlab(
+        paste("Time (dashed: forecast from", format(forecast_start, "%b %Y)"))
+      )
+  } else {
+    plot <- data |>
+      ggplot2::ggplot(
+        ggplot2::aes(x = .data[["ref_date"]], y = .data[[y_col]])
+      ) +
+      ggplot2::geom_line() +
+      ggplot2::xlab("Time")
+  }
 
   if (group_col != "ref_date") {
     plot <- plot +
