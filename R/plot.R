@@ -31,6 +31,13 @@ scale_plot_height <- function(data) {
 #'   earlier value to change from, are left out. When `x_col` is `"ref_date"`,
 #'   it must be a Date, and the axis is labelled by year.
 #'
+#'   A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#'   missing on observed rows, and naming the scenario on simulated ones. Bars
+#'   are then coloured by scenario instead of by sign: observed data in dark
+#'   grey and each scenario in its own colour, side by side on the dates they
+#'   share. The sign still shows in each bar's direction from zero. To show
+#'   only some scenarios, filter `data` first.
+#'
 #' @examples
 #' growth <- data.frame(
 #'   ref_date = as.Date(c("2020-01-01", "2021-01-01", "2022-01-01")),
@@ -55,31 +62,40 @@ plot_change <- function(
     ) |>
     dplyr::mutate(
       change_sign = dplyr::if_else(.data[[y_col]] >= 0, "positive", "negative")
-    )
+    ) |>
+    .label_scenarios()
 
   plot <- change_data |>
-    ggplot2::ggplot() +
-    ggplot2::geom_col(
-      ggplot2::aes(
-        x = .data[[x_col]],
-        y = .data[[y_col]],
-        fill = .data[["change_sign"]]
+    ggplot2::ggplot(
+      ggplot2::aes(x = .data[[x_col]], y = .data[[y_col]])
+    )
+
+  # with scenarios: one bar per scenario on each date, side by side, in
+  # scenario colours, and the sign shows in the bar's direction. Otherwise
+  # blue for growth, orange for decline, as in plot_movement()
+  if (is.factor(change_data[["scenario"]])) {
+    plot <- plot +
+      ggplot2::geom_col(position = "dodge") +
+      .scenario_scale(change_data)
+  } else {
+    plot <- plot +
+      ggplot2::geom_col(ggplot2::aes(fill = .data[["change_sign"]])) +
+      ggplot2::scale_fill_manual(
+        values = c(
+          "positive" = "#202d85",
+          "negative" = "#de4500"
+        )
+      ) +
+      ggplot2::theme(
+        legend.position = "none"
       )
-    ) +
+  }
+
+  plot <- plot +
     ggplot2::geom_hline(
       yintercept = 0,
       linetype = "dashed",
       colour = "gray"
-    ) +
-    ggplot2::theme(
-      legend.position = "none"
-    ) +
-    # blue for growth, orange for decline, as in plot_movement()
-    ggplot2::scale_fill_manual(
-      values = c(
-        "positive" = "#202d85",
-        "negative" = "#de4500"
-      )
     ) +
     ggplot2::labs(
       x = x_lab,
@@ -180,7 +196,7 @@ plot_area <- function(
 #' Split a plot into one panel per group
 #'
 #' Adds a [ggplot2::facet_wrap()] by `group_cols` to `plot`, after checking that
-#' `data` has those columns. Used by [plot_change()].
+#' `data` has those columns. Used by [plot_change()] and [plot_trend()].
 #'
 #' @param plot A ggplot2 object.
 #' @param data The data drawn in `plot`, checked for `group_cols`.
@@ -204,4 +220,128 @@ facet_by_group <- function(plot, data, group_cols) {
       # occupation group names run long enough to overlap neighbouring strips
       labeller = ggplot2::label_wrap_gen(width = 30)
     )
+}
+
+#' Split forecast data into observed and simulated rows
+#'
+#' Splits data marked with a `scenario` column for plotting: observed rows
+#' have a missing scenario, simulated rows name theirs. The last observed point
+#' is copied into each scenario, so each scenario's line starts where the
+#' history line ends. Used by [plot_trend()].
+#'
+#' @param data Data frame with `ref_date` and `scenario`, with at least one
+#'   observed and one simulated row.
+#'
+#' @returns A list: `observed`, the observed rows; `simulated`, the simulated
+#'   rows with the copied start points; and `forecast_start`, the last observed
+#'   date.
+#'
+#' @importFrom dplyr bind_rows cross_join distinct filter select
+#' @importFrom rlang !!
+#' @keywords internal
+.split_forecast <- function(data) {
+  observed <- dplyr::filter(data, is.na(.data[["scenario"]]))
+  simulated <- dplyr::filter(data, !is.na(.data[["scenario"]]))
+
+  # the forecast starts at the last observed date
+  forecast_start <- max(observed[["ref_date"]])
+
+  # every scenario starts from the last observed point
+  start_points <- observed |>
+    dplyr::filter(.data[["ref_date"]] == !!forecast_start) |>
+    dplyr::select(-"scenario") |>
+    dplyr::cross_join(dplyr::distinct(dplyr::select(simulated, "scenario")))
+
+  list(
+    observed = observed,
+    simulated = dplyr::bind_rows(start_points, simulated),
+    forecast_start = forecast_start
+  )
+}
+
+#' Colours for observed data and each scenario
+#'
+#' Gives observed data dark grey and each scenario its own colour from the
+#' package's orange ramp, in alphabetical order of scenario. Used by
+#' [.label_scenarios()] and [.scenario_scale()].
+#'
+#' @param scenario The `scenario` column: missing on observed rows, naming the
+#'   scenario on simulated ones.
+#'
+#' @returns A named character vector of colours: `Observed` first, then one per
+#'   scenario, named by the scenario.
+#'
+#' @importFrom grDevices colorRampPalette
+#' @importFrom stats setNames
+#' @keywords internal
+.scenario_colours <- function(scenario) {
+  scenarios <- sort(unique(scenario[!is.na(scenario)]))
+  colours <- grDevices::colorRampPalette(c("#C34729", "#F5C6A0"))(length(scenarios))
+
+  c(Observed = "grey30", stats::setNames(colours, scenarios))
+}
+
+#' Label observed rows and order the scenarios for plotting
+#'
+#' The data step of a one-date plot with scenarios: observed rows, whose
+#' `scenario` is missing, become `"Observed"`, and `scenario` becomes a factor
+#' with `"Observed"` first and then each scenario in alphabetical order, the
+#' order of the legend. Used with [.scenario_scale()].
+#'
+#' @param data Data frame to plot.
+#'
+#' @returns `data` with `scenario` as a factor; or `data` unchanged when it has
+#'   no `scenario` column, or one missing on every row.
+#'
+#' @importFrom dplyr coalesce
+#' @keywords internal
+.label_scenarios <- function(data) {
+  # simulated rows name their scenario; observed rows leave it missing
+  if (!"scenario" %in% names(data) || all(is.na(data[["scenario"]]))) {
+    return(data)
+  }
+
+  data[["scenario"]] <- factor(
+    dplyr::coalesce(data[["scenario"]], "Observed"),
+    levels = names(.scenario_colours(data[["scenario"]]))
+  )
+
+  data
+}
+
+#' Colour a plot by scenario
+#'
+#' The plot step of a one-date plot with scenarios: maps `scenario` to `fill`
+#' or `colour`, with observed data in dark grey and each scenario in its own
+#' colour, and titles the legend "Scenario". Add it to a plot with `+`.
+#'
+#' @param data Data frame being plotted, after [.label_scenarios()].
+#' @param aesthetics Character. `"fill"` (default) or `"colour"`.
+#'
+#' @returns A list of ggplot2 components; or `NULL`, which adds nothing to a
+#'   plot, when `data` has no scenarios.
+#'
+#' @importFrom ggplot2 aes labs scale_discrete_manual
+#' @importFrom stats setNames
+#' @keywords internal
+.scenario_scale <- function(data, aesthetics = "fill") {
+  # .label_scenarios() makes scenario a factor only when there are scenarios
+  if (!is.factor(data[["scenario"]])) {
+    return(NULL)
+  }
+
+  scenarios <- setdiff(levels(data[["scenario"]]), "Observed")
+
+  list(
+    # aes() takes aesthetic names as written, so the name is set this way
+    do.call(
+      ggplot2::aes,
+      stats::setNames(list(quote(.data[["scenario"]])), aesthetics)
+    ),
+    ggplot2::scale_discrete_manual(
+      aesthetics = aesthetics,
+      values = .scenario_colours(scenarios)
+    ),
+    ggplot2::labs(!!aesthetics := "Scenario")
+  )
 }

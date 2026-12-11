@@ -21,3 +21,11 @@ Keeps each group's latest reference date and aggregates it into a single
 \code{value} per group. Counts rows when \code{measure_col} is \code{NULL} (headcount) and
 sums the column otherwise (wage bill).
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+When the data has it, each scenario is summarised on its own at its own
+latest date, observed rows at the last observed date, and the column is
+kept for \code{\link[=plot_bar_total]{plot_bar_total()}}. HRMIS data has no such column, so this does
+not change its results.
+}

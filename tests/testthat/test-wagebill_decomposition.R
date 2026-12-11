@@ -260,3 +260,84 @@ test_that("compute_wage_decomposition simplify = TRUE keeps only group, date and
   expect_equal(full$total_effect, wd$total_effect)
   expect_true(all(c("total_headcount_lag", "avg_wage_lag") %in% names(full)))
 })
+
+# ---- forecast data -------------------------------------------------------------
+# Each scenario is a series of its own, compared with the last observed period
+# in its first forecast period. forecast_people is in helper-forecast.R.
+
+# run compute_growth_decomposition() on `data` or a duckdb copy of it, and
+# return an in-memory data frame sorted by scenario (observed first), group
+# and date
+run_decomposition <- function(backend, data, ...) {
+  if (backend == "duckdb") {
+    skip_if_not_installed("duckdb")
+    skip_if_not_installed("dbplyr")
+
+    con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
+    on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+
+    DBI::dbWriteTable(con, "people", data)
+    data <- dplyr::tbl(con, "people")
+  }
+
+  result <- as.data.frame(dplyr::collect(compute_growth_decomposition(data, ...)))
+
+  sort_cols <- intersect(c("scenario", "est_id", "ref_date"), names(result))
+  result <- result[do.call(order, c(unname(result[sort_cols]), na.last = FALSE)), ]
+  rownames(result) <- NULL
+
+  result
+}
+
+for (backend in c("data.frame", "duckdb")) {
+  test_that(paste0("decomposes each scenario's change from the last observed period (", backend, ")"), {
+    result <- run_decomposition(backend, forecast_people, group_cols = "est_id")
+
+    expect_equal(result$scenario, rep(c(NA, "Pay freeze", "Status quo"), c(4, 2, 2)))
+    expect_equal(result$est_id, c("A", "A", "B", "B", "A", "B", "A", "B"))
+    expect_equal(
+      result$transition_type,
+      c("start", "continuing", "start", "continuing", "continuing", "exit", "continuing", "continuing")
+    )
+    # Status quo A: one more person at 110, 11 more pay for each of the two
+    # already there, and 11 more for the new one
+    expect_equal(result$employment_effect, c(NA, 0, NA, 0, 0, NA, 110, 0))
+    expect_equal(result$wage_effect, c(NA, 20, NA, 20, 0, NA, 22, 22))
+    expect_equal(result$interaction_effect, c(NA, 0, NA, 0, 0, NA, 11, 0))
+    # Pay freeze closes B, which had 220 in 2021
+    expect_equal(result$exit_effect, c(NA, NA, NA, NA, NA, -220, NA, NA))
+    expect_equal(result$total_effect, c(NA, 20, NA, 20, 0, -220, 143, 22))
+  })
+
+  test_that(paste0("leaves observed rows as they are (", backend, ")"), {
+    history <- run_decomposition(backend, history_people, group_cols = "est_id")
+
+    observed <- run_decomposition(backend, forecast_people, group_cols = "est_id")
+    observed <- observed[is.na(observed$scenario), names(observed) != "scenario"]
+    rownames(observed) <- NULL
+    expect_equal(observed, history)
+
+    # a scenario column that is all NA changes nothing but adds the column
+    all_observed <- history_people
+    all_observed$scenario <- NA_character_
+    result <- run_decomposition(backend, all_observed, group_cols = "est_id")
+    expect_equal(result[names(result) != "scenario"], history)
+  })
+}
+
+test_that("compute_wage_decomposition decomposes each scenario as a workforce of its own", {
+  gd <- compute_growth_decomposition(forecast_people, group_cols = "est_id", simplify = FALSE)
+  wd <- compute_wage_decomposition(gd, simplify = FALSE)
+  data.table::setorder(wd, scenario, ref_date, na.last = FALSE)
+
+  expect_equal(wd$scenario, c(NA, NA, "Pay freeze", "Status quo"))
+  # the average wage was 440 / 3 in 2021
+  expect_equal(wd$avg_wage_lag, c(NA, 400 / 3, 440 / 3, 440 / 3))
+  expect_equal(wd$avg_wage, c(400 / 3, 440 / 3, 110, 605 / 4))
+  # Pay freeze: closing B, paid above average, lowers the average
+  expect_equal(wd$exit_effect[3], -(1 / 3) * (220 - 440 / 3))
+  expect_equal(wd$total_effect, c(NA, 40 / 3, 110 - 440 / 3, 605 / 4 - 440 / 3))
+
+  # asking for scenario as a group gives the same answer
+  expect_equal(compute_wage_decomposition(gd, group_cols = "scenario", simplify = FALSE), wd, ignore_attr = TRUE)
+})

@@ -81,10 +81,21 @@ count_entity.tbl_dbi <- function(data, id_col, group_cols = NULL, ...) {
 #'
 #' @returns A data frame with `ref_date`, optionally `group_col`, and `value`.
 #'
+#' @details A `scenario` column marks a forecast, as in govhrcast's simulated
+#'   data: missing on observed rows, and naming the scenario on simulated ones.
+#'   When the data has it, each scenario is counted or summed on its own,
+#'   observed rows form their own group, and the column is kept for
+#'   [plot_trend()]. HRMIS data has no such column, so this does not change
+#'   its results.
+#'
 #' @importFrom dplyr across all_of
 #' @export
 compute_trend_summary <- function(data, group_col, measure_col = NULL) {
   groups <- if (group_col == "ref_date") "ref_date" else c("ref_date", group_col)
+
+  # forecast data is summarised per scenario, and the column kept for
+  # plot_trend()
+  groups <- c(groups, intersect("scenario", names(data)))
 
   if (is.null(measure_col)) {
     fastcount(data, dplyr::across(dplyr::all_of(groups)), name = "value")
@@ -141,9 +152,20 @@ apply_baseline_index <- function(data, group_col) {
 #'
 #' @returns A data frame with the grouping column and a `value` column.
 #'
+#' @details A `scenario` column marks a forecast, as in govhrcast's simulated
+#'   data: missing on observed rows, and naming the scenario on simulated ones.
+#'   When the data has it, each scenario is summarised on its own at its own
+#'   latest date, observed rows at the last observed date, and the column is
+#'   kept for [plot_bar_total()]. HRMIS data has no such column, so this does
+#'   not change its results.
+#'
 #' @importFrom dplyr all_of filter n summarise
 #' @export
 compute_cross_section_summary <- function(data, group_col, measure_col = NULL) {
+  # forecast data is summarised per scenario: observed rows at their latest
+  # date, each scenario at its own
+  group_col <- c(group_col, intersect("scenario", names(data)))
+
   # only consider each group's latest reference date
   data_latest <- dplyr::filter(
     data,

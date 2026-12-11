@@ -35,6 +35,14 @@
 #'   rounded up to 1, 2 or 5 times a power of ten. With `latest_measure =
 #'   TRUE`, it is based on the latest reference date only.
 #'
+#'   A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#'   missing on observed rows, and naming the scenario on simulated ones. When
+#'   the data has it, it is added to `group_cols`, so each scenario's shares
+#'   are computed on their own, observed rows as their own group, and the
+#'   column is kept for [plot_histogram()]. With `latest_measure = TRUE`, each
+#'   scenario uses its own latest date and observed rows the last observed
+#'   date. HRMIS data has no such column, so this does not change its results.
+#'
 #' @export
 compute_percentile <- function(data, ...) {
   UseMethod("compute_percentile")
@@ -42,6 +50,7 @@ compute_percentile <- function(data, ...) {
 
 #' @rdname compute_percentile
 #' @importFrom data.table .N .SD := as.data.table data.table setnames setorderv
+#' @importFrom dplyr all_of filter
 #' @importFrom rlang check_dots_empty
 #' @export
 compute_percentile.data.frame <- function(
@@ -54,8 +63,18 @@ compute_percentile.data.frame <- function(
 ) {
   rlang::check_dots_empty()
 
+  # forecast data computes each scenario's shares on its own, and keeps the
+  # column for plot_histogram()
+  scenario_col <- intersect("scenario", colnames(data))
+  group_cols <- c(group_cols, scenario_col)
+
   if (latest_measure) {
-    data <- data[which(data[["ref_date"]] == max(data[["ref_date"]], na.rm = TRUE)), ]
+    # each scenario's own latest date; observed rows at the last observed date
+    data <- dplyr::filter(
+      data,
+      .data[["ref_date"]] == max(.data[["ref_date"]], na.rm = TRUE),
+      .by = dplyr::all_of(scenario_col)
+    )
   }
 
   # estimated from the rows being binned, so after the latest_measure filter
@@ -77,7 +96,7 @@ compute_percentile.data.frame <- function(
   # full grid of every bin in range, crossed with every group present
   all_bins <- seq(min(dt$bin), max(dt$bin), by = binwidth)
 
-  full_grid <- if (is.null(group_cols)) {
+  full_grid <- if (length(group_cols) == 0) {
     data.table::data.table(bin = all_bins)
   } else {
     unique(dt[, ..group_cols])[, .(bin = all_bins), by = group_cols]
@@ -103,8 +122,8 @@ compute_percentile.data.frame <- function(
 }
 
 #' @rdname compute_percentile
-#' @importFrom dplyr all_of coalesce collect inner_join join_by left_join
-#'   mutate n rename select semi_join summarise
+#' @importFrom dplyr all_of coalesce collect filter inner_join join_by left_join
+#'   mutate n rename select summarise
 #' @importFrom rlang check_dots_empty sym syms
 #' @importFrom tibble tibble
 #' @export
@@ -120,17 +139,18 @@ compute_percentile.tbl_dbi <- function(
 
   measure <- rlang::sym(measure_col)
 
-  if (latest_measure) {
-    latest_date <- data |>
-      dplyr::summarise(
-        ref_date = max(ref_date, na.rm = TRUE)
-      )
+  # forecast data computes each scenario's shares on its own, and keeps the
+  # column for plot_histogram()
+  scenario_col <- intersect("scenario", colnames(data))
+  group_cols <- c(group_cols, scenario_col)
 
-    data <- data |>
-      dplyr::semi_join(
-        latest_date,
-        by = "ref_date"
-      )
+  if (latest_measure) {
+    # each scenario's own latest date; observed rows at the last observed date
+    data <- dplyr::filter(
+      data,
+      .data[["ref_date"]] == max(.data[["ref_date"]], na.rm = TRUE),
+      .by = dplyr::all_of(scenario_col)
+    )
   }
 
   # estimated from the rows being binned, so after the latest_measure filter
@@ -350,6 +370,14 @@ estimate_binwidth <- function(data, measure_col, min_bins = 20, max_bins = 60) {
 #' With `latest_measure = TRUE`, the latest date is the latest across all of
 #' `data`, not within each group. Missing groups are kept as their own group.
 #'
+#' A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#' missing on observed rows, and naming the scenario on simulated ones. When
+#' the data has it, each scenario is ranked into deciles on its own, observed
+#' rows as their own group, and the column is kept for [plot_decile()]. With
+#' `latest_measure = TRUE`, each scenario uses its own latest date and observed
+#' rows the last observed date. HRMIS data has no such column, so this does not
+#' change its results.
+#'
 #' @seealso [compute_percentile()], which bins the measure at a fixed width
 #'   instead. [plot_decile()], which draws the result.
 #'
@@ -367,7 +395,7 @@ compute_decile <- function(data, ...) {
 
 #' @rdname compute_decile
 #' @importFrom data.table := as.data.table setorderv
-#' @importFrom dplyr ntile
+#' @importFrom dplyr all_of filter ntile
 #' @importFrom rlang check_dots_empty
 #' @importFrom stats median
 #' @export
@@ -384,11 +412,21 @@ compute_decile.data.frame <- function(
     stop("`ref_date` should not be included in `group_cols`")
   }
 
-  dt <- data.table::as.data.table(data)
+  # forecast data ranks each scenario on its own, and keeps the column for
+  # plot_decile()
+  scenario_col <- intersect("scenario", colnames(data))
+  group_cols <- c(group_cols, scenario_col)
 
   if (latest_measure) {
-    dt <- dt[ref_date == max(ref_date, na.rm = TRUE)]
+    # each scenario's own latest date; observed rows at the last observed date
+    data <- dplyr::filter(
+      data,
+      .data[["ref_date"]] == max(.data[["ref_date"]], na.rm = TRUE),
+      .by = dplyr::all_of(scenario_col)
+    )
   }
+
+  dt <- data.table::as.data.table(data)
 
   by_cols <- if (latest_measure) group_cols else c(group_cols, "ref_date")
 
@@ -399,6 +437,11 @@ compute_decile.data.frame <- function(
     c(by_cols, measure_col),
     with = FALSE
   ]
+
+  # the median of an odd number of integers is an integer, and of an even
+  # number a double; data.table needs one type across groups, so integer pay
+  # is made double first
+  measured[, (measure_col) := as.numeric(get(measure_col))]
   measured[, decile := dplyr::ntile(get(measure_col), 10), by = by_cols]
 
   decile <- measured[
@@ -432,9 +475,18 @@ compute_decile.tbl_dbi <- function(
     stop("`ref_date` should not be included in `group_cols`")
   }
 
+  # forecast data ranks each scenario on its own, and keeps the column for
+  # plot_decile()
+  scenario_col <- intersect("scenario", colnames(data))
+  group_cols <- c(group_cols, scenario_col)
+
   if (latest_measure) {
-    data <- data |>
-      dplyr::filter(ref_date == max(ref_date, na.rm = TRUE))
+    # each scenario's own latest date; observed rows at the last observed date
+    data <- dplyr::filter(
+      data,
+      .data[["ref_date"]] == max(.data[["ref_date"]], na.rm = TRUE),
+      .by = dplyr::all_of(scenario_col)
+    )
   }
 
   by_cols <- if (latest_measure) group_cols else c(group_cols, "ref_date")

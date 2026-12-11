@@ -242,3 +242,96 @@ test_that("compute_percentile estimates the same binwidth on a database table", 
 
   expect_equal(bin_width(out), estimate_binwidth(skewed_wages, "wage"))
 })
+
+# ---- forecast data -------------------------------------------------------------
+# History is stored once with a missing `scenario`, and each scenario's
+# simulated dates follow. Each scenario is ranked and binned on its own, and
+# with latest_measure = TRUE uses its own latest date, observed rows the last
+# observed date (2021). Taking one latest date across all rows would keep only
+# 2022 and mix the two scenarios' pay.
+
+forecast_pay <- data.frame(
+  ref_date = as.Date(rep(c("2020-01-01", "2021-01-01", "2022-01-01", "2022-01-01"), each = 10)),
+  scenario = rep(c(NA, NA, "Status quo", "Policy A"), each = 10),
+  wage = as.numeric(c(1:10, 11:20, 21:30, 101:110)),
+  stringsAsFactors = FALSE
+)
+
+test_that("compute_decile ranks each scenario on its own at its own latest date", {
+  latest <- compute_decile(forecast_pay, measure_col = "wage", latest_measure = TRUE)
+  latest <- latest[order(latest$scenario, latest$decile), ]
+
+  # one record per decile: observed 11-20, Status quo 21-30, Policy A 101-110
+  expect_equal(latest$scenario, rep(c("Policy A", "Status quo", NA), each = 10))
+  expect_equal(latest$mean_value, c(101:110, 21:30, 11:20))
+
+  # every date: each date and scenario ranked on its own
+  every_date <- compute_decile(forecast_pay, measure_col = "wage")
+  expect_equal(nrow(every_date), 40)
+
+  # data without the column gains none
+  expect_false("scenario" %in% names(compute_decile(forecast_pay[-2], measure_col = "wage")))
+
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+
+  con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "forecast_pay", forecast_pay)
+
+  latest_db <- compute_decile(dplyr::tbl(con, "forecast_pay"), measure_col = "wage", latest_measure = TRUE) |>
+    dplyr::collect()
+  latest_db <- latest_db[order(latest_db$scenario, latest_db$decile), ]
+  expect_equal(latest_db$scenario, latest$scenario)
+  expect_equal(latest_db$mean_value, latest$mean_value)
+})
+
+test_that("compute_percentile bins each scenario on its own at its own latest date", {
+  latest <- compute_percentile(forecast_pay, measure_col = "wage", binwidth = 10, latest_measure = TRUE)
+
+  # each scenario's shares add up to 1
+  totals <- tapply(latest$pct, dplyr::coalesce(latest$scenario, "Observed"), sum)
+  expect_equal(as.vector(totals), c(1, 1, 1))
+
+  # observed 11-20: nine records in the 10 bin, one in the 20 bin
+  observed <- latest[is.na(latest$scenario), ]
+  expect_equal(observed$count[observed$bin %in% c(10, 20)], c(9, 1))
+
+  # Policy A 101-110: nine records in the 100 bin, one in the 110 bin
+  policy <- latest[latest$scenario %in% "Policy A", ]
+  expect_equal(policy$count[policy$bin %in% c(100, 110)], c(9, 1))
+
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+
+  con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "forecast_pay", forecast_pay)
+
+  latest_db <- compute_percentile(
+    dplyr::tbl(con, "forecast_pay"),
+    measure_col = "wage", binwidth = 10, latest_measure = TRUE
+  ) |>
+    dplyr::collect()
+
+  sort_bins <- function(x) {
+    x <- as.data.frame(x)[order(x$scenario, x$bin), c("scenario", "bin", "count", "pct", "cum_pct")]
+    x$count <- as.numeric(x$count)
+    rownames(x) <- NULL
+    x
+  }
+  expect_equal(sort_bins(latest_db), sort_bins(latest))
+})
+
+# The median of an odd number of integers is an integer, and of an even number
+# a double. With 11 records the first decile holds 2 and the rest 1, so integer
+# pay must give the same result as the same pay stored as doubles.
+test_that("compute_decile handles integer pay with deciles of different sizes", {
+  pay <- data.frame(ref_date = as.Date("2020-01-01"), wage = 1:11)
+  pay_double <- transform(pay, wage = as.numeric(wage))
+
+  expect_equal(
+    compute_decile(pay, measure_col = "wage"),
+    compute_decile(pay_double, measure_col = "wage")
+  )
+})

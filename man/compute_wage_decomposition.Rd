@@ -13,7 +13,9 @@ compute_wage_decomposition(growth_decomp, group_cols = NULL, simplify = TRUE)
 \item{group_cols}{Optional character vector of columns identifying a
 higher-level unit (e.g. "country_code") within which the decomposition
 is computed separately. Must be a subset of the grouping columns used to
-build \code{growth_decomp}. \code{NULL} pools all groups into one workforce.}
+build \code{growth_decomp}. \code{NULL} pools all groups into one workforce. A
+\code{scenario} column in \code{growth_decomp} is always added, so each forecast
+scenario is decomposed as a workforce of its own.}
 
 \item{simplify}{Logical. If \code{TRUE} (default), return only \code{group_cols},
 \code{ref_date} and the effect columns (\code{within_effect}, \code{between_effect},

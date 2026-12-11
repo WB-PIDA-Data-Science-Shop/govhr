@@ -365,7 +365,9 @@ if (getRversion() >= "2.15.1") {
     ".pay_order",
     ".present",
     "exit_type",
-    "exposure"
+    "exposure",
+    # forecast data: compute_wage
+    "scenario"
   ))
 }
 

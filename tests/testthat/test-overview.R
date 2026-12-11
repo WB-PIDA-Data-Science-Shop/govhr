@@ -41,6 +41,58 @@ test_that("apply_baseline_index rescales independently per group", {
   expect_true(all(first_vals == 100))
 })
 
+# ---- forecast data -------------------------------------------------------------
+# History is stored once with a missing `scenario`, and each scenario's
+# simulated dates follow. Summing the two scenarios together would give 2022 a
+# salary of 520 for group A.
+
+forecast_data <- data.frame(
+  ref_date = as.Date(c(
+    "2020-01-01", "2020-01-01", "2021-01-01",
+    "2022-01-01", "2022-01-01", "2022-01-01"
+  )),
+  group = c("A", "A", "A", "A", "A", "A"),
+  scenario = c(NA, NA, NA, "Status quo", "Status quo", "Policy A"),
+  salary = c(100, 100, 150, 120, 100, 200),
+  stringsAsFactors = FALSE
+)
+
+test_that("compute_trend_summary summarises each scenario on its own", {
+  counts <- compute_trend_summary(forecast_data, group_col = "ref_date")
+  counts <- counts[order(counts$ref_date, counts$scenario), ]
+  expect_equal(counts$ref_date, as.Date(c("2020-01-01", "2021-01-01", "2022-01-01", "2022-01-01")))
+  expect_equal(counts$scenario, c(NA, NA, "Policy A", "Status quo"))
+  expect_equal(counts$value, c(2, 1, 1, 2))
+
+  sums <- compute_trend_summary(forecast_data, group_col = "group", measure_col = "salary")
+  sums <- sums[order(sums$ref_date, sums$scenario), ]
+  expect_equal(sums$scenario, c(NA, NA, "Policy A", "Status quo"))
+  expect_equal(sums$value, c(200, 150, 200, 220))
+
+  # data without the column gains none
+  expect_false("scenario" %in% names(compute_trend_summary(test_data, group_col = "ref_date")))
+})
+
+# The earliest date is observed, so sorting by date puts it first in every
+# group, and every scenario is indexed to the same observed value.
+test_that("apply_baseline_index indexes every scenario to the first observed value", {
+  summary <- compute_trend_summary(forecast_data, group_col = "group", measure_col = "salary")
+  result <- apply_baseline_index(summary, group_col = "group")
+  result <- result[order(result$ref_date, result$scenario), ]
+
+  # 2020 observed total is 200
+  expect_equal(result$scenario, c(NA, NA, "Policy A", "Status quo"))
+  expect_equal(result$value, c(100, 75, 100, 110))
+
+  ungrouped <- apply_baseline_index(
+    compute_trend_summary(forecast_data, group_col = "ref_date"),
+    group_col = "ref_date"
+  )
+  ungrouped <- ungrouped[order(ungrouped$ref_date, ungrouped$scenario), ]
+  # 2020 observed count is 2
+  expect_equal(ungrouped$value, c(100, 50, 50, 100))
+})
+
 # ---- compute_cross_section_summary -------------------------------------------
 
 test_that("compute_cross_section_summary uses only the latest date", {
@@ -52,6 +104,24 @@ test_that("compute_cross_section_summary uses only the latest date", {
 test_that("compute_cross_section_summary sums measure_col at latest date", {
   result <- compute_cross_section_summary(test_data, group_col = "group", measure_col = "salary")
   expect_equal(result$value[result$group == "B"], 300)
+})
+
+# Observed rows are summarised at the last observed date (2021) and each
+# scenario at its own latest date (2022). Taking the latest date across all
+# rows would merge the two scenarios: a count of 3 and a sum of 420.
+test_that("compute_cross_section_summary summarises each scenario at its own latest date", {
+  counts <- compute_cross_section_summary(forecast_data, group_col = "group")
+  counts <- counts[order(counts$scenario), ]
+  expect_equal(counts$scenario, c("Policy A", "Status quo", NA))
+  expect_equal(counts$value, c(1, 2, 1))
+
+  sums <- compute_cross_section_summary(forecast_data, group_col = "group", measure_col = "salary")
+  sums <- sums[order(sums$scenario), ]
+  expect_equal(sums$scenario, c("Policy A", "Status quo", NA))
+  expect_equal(sums$value, c(200, 220, 150))
+
+  # data without the column gains none
+  expect_false("scenario" %in% names(compute_cross_section_summary(test_data, group_col = "group")))
 })
 
 # ---- count_entity ------------------------------------------------------------

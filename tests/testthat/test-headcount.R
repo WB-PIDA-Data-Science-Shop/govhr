@@ -69,49 +69,64 @@ test_that("compute_headcount shares headcount within several reference columns",
   )
 })
 
-# A `forecast_start` column is the same on every row, so keeping it must not
-# change any count or share, on either backend.
-test_that("compute_headcount keeps forecast_start without changing the counts", {
-  hr_marked <- hr
-  hr_marked[["forecast_start"]] <- as.Date("2020-01-01")
-
-  reference_group_cols <- c("ref_date", "country")
-
-  headcount <- compute_headcount(
-    hr_marked,
-    group_cols = "gender",
-    reference_group_cols = reference_group_cols
+# History is stored once with a missing `scenario`, and each scenario's
+# simulated dates follow. Each scenario is counted on its own: person 1 is in
+# both scenarios in 2022 and counts in each, and the shares add up to 1 within
+# each date and scenario. Counting the two scenarios together would give 2022
+# women a headcount of 2 and men 2, with shares of 1/2.
+test_that("compute_headcount counts each scenario on its own", {
+  forecast_hr <- data.frame(
+    personnel_id = c(1, 2, 3, 1, 2, 1, 2, 4, 1, 5),
+    ref_date = as.Date(c(
+      rep("2020-01-01", 3), rep("2021-01-01", 2),
+      rep("2022-01-01", 3), rep("2022-01-01", 2)
+    )),
+    gender = c("F", "M", "F", "F", "M", "F", "M", "M", "F", "F"),
+    scenario = c(rep(NA, 5), rep("Status quo", 3), rep("Policy A", 2)),
+    stringsAsFactors = FALSE
   )
 
-  expect_equal(tidy_headcount(headcount), expected)
+  forecast_expected <- data.frame(
+    gender = c("F", "M", "F", "M", "F", "F", "M"),
+    ref_date = as.Date(c(
+      rep("2020-01-01", 2), rep("2021-01-01", 2), rep("2022-01-01", 3)
+    )),
+    scenario = c(NA, NA, NA, NA, "Policy A", "Status quo", "Status quo"),
+    headcount = c(2L, 1L, 1L, 1L, 2L, 1L, 2L),
+    share_headcount = c(2 / 3, 1 / 3, 1 / 2, 1 / 2, 1, 1 / 3, 2 / 3),
+    stringsAsFactors = FALSE
+  )
+
+  # in-memory data frame sorted the same way for every backend
+  tidy_forecast <- function(headcount) {
+    headcount <- as.data.frame(dplyr::collect(headcount))
+    headcount[["headcount"]] <- as.integer(headcount[["headcount"]])
+    headcount <- headcount[
+      order(headcount[["ref_date"]], headcount[["scenario"]], headcount[["gender"]]),
+    ]
+    rownames(headcount) <- NULL
+    headcount[names(forecast_expected)]
+  }
+
   expect_equal(
-    headcount[["forecast_start"]],
-    rep(as.Date("2020-01-01"), nrow(expected))
+    tidy_forecast(compute_headcount(forecast_hr, group_cols = "gender")),
+    forecast_expected
   )
 
-  # without the column the result has no extra column
-  expect_false(
-    "forecast_start" %in% names(compute_headcount(hr, group_cols = "gender"))
-  )
+  # data without the column gains none
+  expect_false("scenario" %in% names(compute_headcount(hr, group_cols = "gender")))
 
   skip_if_not_installed("duckdb")
   skip_if_not_installed("dbplyr")
 
   con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
-  DBI::dbWriteTable(con, "hr_marked", hr_marked)
+  DBI::dbWriteTable(con, "forecast_hr", forecast_hr)
 
-  headcount_db <- dplyr::collect(
-    compute_headcount(
-      dplyr::tbl(con, "hr_marked"),
-      group_cols = "gender",
-      reference_group_cols = reference_group_cols
-    )
-  )
-
-  expect_equal(tidy_headcount(headcount_db), expected)
   expect_equal(
-    headcount_db[["forecast_start"]],
-    rep(as.Date("2020-01-01"), nrow(expected))
+    tidy_forecast(
+      compute_headcount(dplyr::tbl(con, "forecast_hr"), group_cols = "gender")
+    ),
+    forecast_expected
   )
 })

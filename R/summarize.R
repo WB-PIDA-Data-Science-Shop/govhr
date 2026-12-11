@@ -79,6 +79,9 @@ compute_fastsummary <- function(
 
   default_fns <- define_fns()
 
+  # names of the formulas passed in fns, as opposed to defaults named by string
+  user_fns <- character(0)
+
   # resolve fns -> selected_fns : named list of functions/formulas
   if (is.null(fns)) {
     selected_fns <- default_fns
@@ -95,6 +98,7 @@ compute_fastsummary <- function(
       default_fns[intersect(unlist(char_fns), names(default_fns))],
       formula_fns
     )
+    user_fns <- names(formula_fns)
   } else {
     stop("`fns` must be NULL, character vector, or a list")
   }
@@ -104,10 +108,22 @@ compute_fastsummary <- function(
   for (v in cols) {
     for (fname in names(selected_fns)) {
       fn <- selected_fns[[fname]]
-      if (rlang::is_formula(fn)) {
+
+      if (fname %in% user_fns) {
+        # a formula passed in may use variables from where it was written, so
+        # it runs as a function in its own environment
         fn <- rlang::as_function(fn)
+        calls[[paste(v, fname, sep = "_")]] <- bquote(.(fn)(.(as.name(v))))
+      } else {
+        # a default is written out as a plain call, such as
+        # sum(gross_salary_lcu, na.rm = TRUE), which data.table's GForce
+        # computes for all groups at once; a function inside the call would
+        # make data.table call it once per group
+        calls[[paste(v, fname, sep = "_")]] <- do.call(
+          substitute,
+          list(rlang::f_rhs(fn), list(.x = as.name(v)))
+        )
       }
-      calls[[paste(v, fname, sep = "_")]] <- bquote(.(fn)(.(as.name(v))))
     }
   }
 
@@ -621,6 +637,14 @@ compute_quantile <- function(
 #' With `latest_measure = TRUE`, the latest date is the latest with a
 #' non-missing `measure_col` across all of `data`, not within each group.
 #'
+#' A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#' missing on observed rows, and naming the scenario on simulated ones. When
+#' the data has it, each scenario's percentiles are computed on their own,
+#' observed rows as their own group, and the column is kept for
+#' [plot_compression_ratio()]. With `latest_measure = TRUE`, each scenario uses
+#' its own latest date and observed rows the last observed date. HRMIS data has
+#' no such column, so this does not change its results.
+#'
 #' @seealso [compute_decile()], which summarises the whole distribution by
 #'   decile. [plot_compression_ratio()], which draws the result.
 #'
@@ -639,6 +663,7 @@ compute_compression_ratio <- function(data, ...) {
 #' @rdname compute_compression_ratio
 #' @importFrom collapse fquantile
 #' @importFrom data.table as.data.table setorderv
+#' @importFrom dplyr all_of filter
 #' @importFrom rlang check_dots_empty
 #' @export
 compute_compression_ratio.data.frame <- function(
@@ -655,11 +680,21 @@ compute_compression_ratio.data.frame <- function(
     stop("`ref_date` should not be included in `group_cols`")
   }
 
+  # forecast data computes each scenario on its own, and keeps the column for
+  # plot_compression_ratio()
+  scenario_col <- intersect("scenario", colnames(data))
+  group_cols <- c(group_cols, scenario_col)
+
   dt <- data.table::as.data.table(data)
   measured <- dt[!is.na(get(measure_col))]
 
   if (latest_measure) {
-    measured <- measured[ref_date == max(ref_date, na.rm = TRUE)]
+    # each scenario's own latest date; observed rows at the last observed date
+    measured <- dplyr::filter(
+      measured,
+      .data[["ref_date"]] == max(.data[["ref_date"]], na.rm = TRUE),
+      .by = dplyr::all_of(scenario_col)
+    )
   }
 
   by_cols <- c(group_cols, "ref_date")
@@ -709,12 +744,21 @@ compute_compression_ratio.tbl_dbi <- function(
     stop("`ref_date` should not be included in `group_cols`")
   }
 
+  # forecast data computes each scenario on its own, and keeps the column for
+  # plot_compression_ratio()
+  scenario_col <- intersect("scenario", colnames(data))
+  group_cols <- c(group_cols, scenario_col)
+
   measured <- data |>
     dplyr::filter(!is.na(.data[[measure_col]]))
 
   if (latest_measure) {
-    measured <- measured |>
-      dplyr::filter(ref_date == max(ref_date, na.rm = TRUE))
+    # each scenario's own latest date; observed rows at the last observed date
+    measured <- dplyr::filter(
+      measured,
+      .data[["ref_date"]] == max(.data[["ref_date"]], na.rm = TRUE),
+      .by = dplyr::all_of(scenario_col)
+    )
   }
 
   # quantile() translates to an interpolated percentile, such as duckdb's
@@ -757,17 +801,34 @@ compute_compression_ratio.tbl_dbi <- function(
 #' @returns A data frame with the grouping column and a `growth_rate` column
 #'   (percentage points, e.g. 12.5 for +12.5%).
 #'
+#' @details A `scenario` column marks a forecast, as in govhrcast's simulated
+#'   data: missing on observed rows, and naming the scenario on simulated ones.
+#'   The forecast starts at the last observed reference date. Observed rows
+#'   then give growth over the history, and each scenario its growth from the
+#'   last observed date to its own last date, in a `scenario` column. A group
+#'   present at only one of those dates reports 0. `data` must then hold
+#'   observed rows.
+#'
 #' @importFrom dplyr filter arrange summarise last first all_of
 #'
 #' @export
 compute_growth <- function(data, group_col, measure_col = NULL, group = NULL) {
   group_col <- resolve_renamed_arg(group_col, group, "group", "group_col")
-  
+
+  # each scenario is a series of its own, growing from the last observed date
+  # to its own last date
+  by_cols <- group_col
+
+  if ("scenario" %in% colnames(data)) {
+    data <- .lend_baseline(data, .forecast_start(data))
+    by_cols <- c(group_col, "scenario")
+  }
+
   endpoints <- data |>
     dplyr::filter(
       .data[["ref_date"]] %in%
         c(max(.data[["ref_date"]]), min(.data[["ref_date"]])),
-      .by = dplyr::all_of(group_col)
+      .by = dplyr::all_of(by_cols)
     ) |>
     dplyr::arrange(.data[["ref_date"]])
 
@@ -775,14 +836,14 @@ compute_growth <- function(data, group_col, measure_col = NULL, group = NULL) {
     endpoints |>
       dplyr::summarise(
         value = dplyr::n(),
-        .by = dplyr::all_of(c("ref_date", group_col))
+        .by = dplyr::all_of(c("ref_date", by_cols))
       )
   } else {
     endpoints |>
       compute_fastsummary(
         cols = measure_col,
         fns = "sum",
-        group_cols = c("ref_date", group_col)
+        group_cols = c("ref_date", by_cols)
       )
   }
 
@@ -794,7 +855,7 @@ compute_growth <- function(data, group_col, measure_col = NULL, group = NULL) {
         3
       ) *
         100,
-      .by = dplyr::all_of(group_col)
+      .by = dplyr::all_of(by_cols)
     ) |>
     dplyr::filter(!is.na(.data[["growth_rate"]]))
 }
@@ -1029,7 +1090,6 @@ define_fns <- function() {
     max = ~ max(.x, na.rm = TRUE),
     count = ~ length(.x),
     prop = ~ prop(.x),
-    dtprop = ~ .N / sum(.N),
     count_unique = ~ count_unique(.x),
     prop_na = ~ mean(is.na(.x)),
     prop_zero = ~ mean(.x == 0, na.rm = TRUE),

@@ -21,6 +21,13 @@ A ggplot2 object representing the decile summary.
 \description{
 Plot decile summary
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+Each decile then gets one bar per scenario, side by side: observed data in
+dark grey and each scenario in its own colour. To show only some
+scenarios, filter \code{data} first.
+}
 \examples{
 govhr::compute_decile(
   govhr::bra_hrmis_contract,

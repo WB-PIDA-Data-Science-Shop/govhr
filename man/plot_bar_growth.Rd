@@ -19,3 +19,12 @@ A ggplot2 object.
 Draws a horizontal bar chart with groups ordered by \code{growth_rate}, with a
 dashed reference line at zero separating growth from decline.
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+Each group then gets one bar per scenario, side by side: observed data in
+dark grey and each scenario in its own colour. From \code{\link[=compute_growth]{compute_growth()}},
+the observed bar is growth over the history, and each scenario's bar its
+growth over the forecast. To show only some scenarios, filter \code{data}
+first.
+}

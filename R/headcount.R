@@ -24,9 +24,11 @@
 #' @details Rows with a missing `personnel_id` are not counted. A group whose
 #'   IDs are all missing still appears, with a headcount of 0.
 #'
-#'   When `data` has a `forecast_start` column (the date a forecast begins,
-#'   the same on every row), it is kept in the result so that [plot_trend()]
-#'   can mark the forecast. Counts and shares are not affected.
+#'   A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#'   missing on observed rows, and naming the scenario on simulated ones. It is
+#'   added to `reference_group_cols`, so each scenario is counted, and its
+#'   shares computed, on its own; observed rows form their own group. HRMIS
+#'   data has no such column, so this does not change its results.
 #'
 #' @examples
 #' hr <- data.frame(
@@ -67,11 +69,12 @@ compute_headcount.data.frame <- function(
     stop("`", paste(overlap, collapse = "`, `"), "` should not be included in `group_cols`")
   }
 
-  # a summary drops columns it does not group by, so a forecast start date,
-  # when the data has one, is grouped by to keep it for plot_trend()
+  # forecast data counts each scenario on its own, and a summary drops columns
+  # it does not group by, so `scenario`, when the data has it, is grouped by
+  # and kept for plot_trend()
   reference_group_cols <- union(
     reference_group_cols,
-    intersect("forecast_start", colnames(data))
+    intersect("scenario", colnames(data))
   )
 
   dt <- data.table::as.data.table(data)
@@ -105,11 +108,12 @@ compute_headcount.tbl_dbi <- function(
     stop("`", paste(overlap, collapse = "`, `"), "` should not be included in `group_cols`")
   }
 
-  # a summary drops columns it does not group by, so a forecast start date,
-  # when the data has one, is grouped by to keep it for plot_trend()
+  # forecast data counts each scenario on its own, and a summary drops columns
+  # it does not group by, so `scenario`, when the data has it, is grouped by
+  # and kept for plot_trend()
   reference_group_cols <- union(
     reference_group_cols,
-    intersect("forecast_start", colnames(data))
+    intersect("scenario", colnames(data))
   )
 
   headcount <- data |>

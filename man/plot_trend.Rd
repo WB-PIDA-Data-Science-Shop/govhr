@@ -14,9 +14,7 @@ plot_trend(
 }
 \arguments{
 \item{data}{Data frame with \code{ref_date} and the y-axis column, as returned by
-\code{\link[=compute_trend_summary]{compute_trend_summary()}} and optionally \code{\link[=apply_baseline_index]{apply_baseline_index()}}.
-May also have a \code{forecast_start} column: the date a forecast begins, the
-same on every row.}
+\code{\link[=compute_trend_summary]{compute_trend_summary()}} and optionally \code{\link[=apply_baseline_index]{apply_baseline_index()}}.}
 
 \item{group_col}{Character. Column to group by, or \code{"ref_date"} for no
 grouping.}
@@ -38,9 +36,12 @@ series per group. When \code{toggle_growth} is \code{TRUE} the y-axis is formatt
 baseline index with a dashed reference line at 100.
 }
 \details{
-When \code{data} has a \code{forecast_start} column, the chart marks the forecast: the
-line is solid up to that date and dashed after it, with a dashed grey
-vertical line at the date and a note in the x-axis label. The data is
-expected to have dates on both sides of \code{forecast_start}, and a row at that
-date for the two lines to join.
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+The forecast starts at the last observed date. History is a solid line and
+each scenario a dashed line in its own colour, starting from the last
+observed point, with a dashed grey vertical line at the start date and the
+date in the x-axis label. With a grouping column, each group gets its own
+panel, since colour shows the scenario. A \code{scenario} column missing on
+every row draws as if it were absent.
 }

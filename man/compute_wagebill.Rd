@@ -73,6 +73,15 @@ disappearing. Rows with a missing group value are kept as their own group.
 
 \code{wagebill_growth} is \code{NA} on the first reference date, and whenever the
 current or previous wagebill is \code{NA}.
+
+A \code{scenario} column marks a forecast, as in govhrcast's simulated data:
+missing on observed rows, and naming the scenario on simulated ones. The
+forecast starts at the last observed reference date. Each scenario is then
+a reference group of its own: shares add up within each scenario on each
+date, observed rows give one series up to the start, and each scenario a
+series of its own after it. A scenario's first growth rate is measured from
+the last observed wagebill, in the same groups. \code{data} must then hold
+observed rows.
 }
 \examples{
 compute_wagebill(

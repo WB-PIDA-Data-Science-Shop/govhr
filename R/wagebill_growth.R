@@ -83,6 +83,15 @@
 #' `total_effect` over time for a group recovers its wagebill in the last
 #' period minus its wagebill in the first period.
 #'
+#' \strong{5. Forecast scenarios.} A `scenario` column marks a forecast, as in
+#' govhrcast's simulated data: missing on observed rows, and naming the
+#' scenario on simulated ones. The forecast starts at the last observed
+#' reference date. Each group's observed rows give one series up to that
+#' date, and each scenario a series of its own after it, so a scenario's first
+#' period is compared with the last observed one. Summing a scenario's
+#' `total_effect` then recovers its last wagebill minus the last observed
+#' wagebill. `data` must then hold observed rows.
+#'
 #' @export
 compute_growth_decomposition <- function(data, ...) {
   UseMethod("compute_growth_decomposition")
@@ -105,12 +114,23 @@ compute_growth_decomposition.data.frame <- function(
     stop("`ref_date` should not be included in `group_cols`")
   }
 
+  # each scenario is a series of its own, starting from the last observed
+  # wagebill
+  if ("scenario" %in% colnames(data)) {
+    forecast_start <- .forecast_start(data)
+    data <- .lend_baseline(data, forecast_start)
+    group_cols <- c(group_cols, "scenario")
+  }
+
   by_cols <- c(group_cols, "ref_date")
 
   dt <- data.table::as.data.table(data)
   calendar <- unique(dt[, "ref_date"])
 
-  keep <- stats::complete.cases(dt[, c(measure_col, group_cols), with = FALSE])
+  # observed rows have no scenario: keep them
+  keep <- stats::complete.cases(
+    dt[, c(measure_col, setdiff(group_cols, "scenario")), with = FALSE]
+  )
 
   wagebill <- dt[
     keep,
@@ -202,6 +222,15 @@ compute_growth_decomposition.data.frame <- function(
     )
   ]
 
+  if ("scenario" %in% colnames(data)) {
+    # keep each series on its own dates: history up to the start, each
+    # scenario after it
+    panel <- panel[
+      (is.na(scenario) & ref_date <= forecast_start) |
+        (!is.na(scenario) & ref_date > forecast_start)
+    ]
+  }
+
   out_cols <- c(
     by_cols,
     "transition_type",
@@ -256,12 +285,21 @@ compute_growth_decomposition.tbl_dbi <- function(
     stop("`ref_date` should not be included in `group_cols`")
   }
 
+  # each scenario is a series of its own, starting from the last observed
+  # wagebill
+  if ("scenario" %in% colnames(data)) {
+    forecast_start <- .forecast_start(data)
+    data <- .lend_baseline(data, forecast_start)
+    group_cols <- c(group_cols, "scenario")
+  }
+
   group_cols_with_date <- c(group_cols, "ref_date")
   measure <- rlang::sym(measure_col)
 
   wagebill <- data |>
+    # observed rows have no scenario: keep them
     drop_missing(
-      c(measure_col, group_cols)
+      c(measure_col, setdiff(group_cols, "scenario"))
     ) |>
     dplyr::summarise(
       headcount = dplyr::n(),
@@ -292,9 +330,11 @@ compute_growth_decomposition.tbl_dbi <- function(
   }
 
   decomposition <- panel |>
+    # match observed rows too: sql joins do not match NA scenarios by default
     left_join(
       wagebill,
-      by = group_cols_with_date
+      by = group_cols_with_date,
+      na_matches = "na"
     ) |>
     mutate(
       is_observed = !is.na(headcount),
@@ -368,6 +408,16 @@ compute_growth_decomposition.tbl_dbi <- function(
       observed_lag
     )
 
+  if ("scenario" %in% colnames(data)) {
+    # keep each series on its own dates: history up to the start, each
+    # scenario after it
+    decomposition <- decomposition |>
+      dplyr::filter(
+        (is.na(.data[["scenario"]]) & .data[["ref_date"]] <= !!forecast_start) |
+          (!is.na(.data[["scenario"]]) & .data[["ref_date"]] > !!forecast_start)
+      )
+  }
+
   if (simplify) {
     decomposition <- decomposition |>
       select(
@@ -398,7 +448,9 @@ compute_growth_decomposition.tbl_dbi <- function(
 #' @param group_cols Optional character vector of columns identifying a
 #'   higher-level unit (e.g. "country_code") within which the decomposition
 #'   is computed separately. Must be a subset of the grouping columns used to
-#'   build `growth_decomp`. `NULL` pools all groups into one workforce.
+#'   build `growth_decomp`. `NULL` pools all groups into one workforce. A
+#'   `scenario` column in `growth_decomp` is always added, so each forecast
+#'   scenario is decomposed as a workforce of its own.
 #' @param simplify Logical. If `TRUE` (default), return only `group_cols`,
 #'   `ref_date` and the effect columns (`within_effect`, `between_effect`,
 #'   `cross_effect`, `entry_effect`, `exit_effect`, `total_effect`). If
@@ -499,6 +551,9 @@ compute_wage_decomposition <- function(
     ),
     "growth_decomp (use compute_growth_decomposition(simplify = FALSE))"
   )
+
+  # each scenario is a workforce of its own
+  group_cols <- union(group_cols, intersect("scenario", names(dt)))
   agg_by <- c(group_cols, "ref_date")
 
   dt[,

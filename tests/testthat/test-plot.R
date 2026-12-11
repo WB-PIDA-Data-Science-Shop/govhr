@@ -49,6 +49,27 @@ test_that("plot_change colours bars by sign and leaves out missing changes", {
   )
 })
 
+test_that("plot_change colours bars by scenario, side by side on shared dates", {
+  forecast_growth <- data.frame(
+    ref_date = as.Date(c("2020-01-01", "2021-01-01", "2022-01-01", "2022-01-01")),
+    scenario = c(NA, NA, "Status quo", "Policy A"),
+    unit = "A",
+    wage_growth = c(NA, 0.05, 0.1, -0.02)
+  )
+  plot <- plot_change(forecast_growth, x_col = "ref_date", y_col = "wage_growth")
+
+  expect_s3_class(plot$layers[[1]]$position, "PositionDodge")
+  expect_equal(plot$labels$fill, "Scenario")
+  bars <- ggplot2::layer_data(plot, 1)
+  expect_equal(bars$fill[order(bars$x, bars$y)], c("grey30", "#C34729", "#F5C6A0"))
+  # the two 2022 bars sit side by side, not stacked
+  expect_false(bars$x[bars$y == 0.1] == bars$x[bars$y == -0.02])
+  expect_true(all(bars$ymin == 0 | bars$ymax == 0))
+
+  grouped <- plot_change(forecast_growth, x_col = "ref_date", y_col = "wage_growth", group_cols = "unit")
+  expect_s3_class(grouped$facet, "FacetWrap")
+})
+
 test_that("plot_area stacks one area per fill value, or a single area", {
   headcount <- data.frame(
     ref_date = as.Date(rep(c("2020-01-01", "2021-01-01"), each = 2)),
@@ -65,4 +86,39 @@ test_that("plot_area stacks one area per fill value, or a single area", {
 
   single <- ggplot2::ggplot_build(plot_area(headcount, y_col = "headcount"))
   expect_equal(length(unique(single$data[[1]]$fill)), 1L)
+})
+
+# ---- .split_forecast -----------------------------------------------------------
+# Observed rows have a missing scenario, simulated rows name theirs. The last
+# observed point (2021, value 12) is copied into each scenario, so each
+# scenario's line starts where the history line ends.
+
+test_that(".split_forecast copies the last observed point into each scenario", {
+  forecast_data <- data.frame(
+    ref_date = as.Date(c(
+      "2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01", "2022-01-01", "2023-01-01"
+    )),
+    scenario = c(NA, NA, "Status quo", "Status quo", "Policy A", "Policy A"),
+    value = c(10, 12, 13, 15, 14, 17),
+    stringsAsFactors = FALSE
+  )
+
+  forecast <- .split_forecast(forecast_data)
+
+  expect_equal(forecast$forecast_start, as.Date("2021-01-01"))
+
+  expect_equal(
+    forecast$observed[["ref_date"]],
+    as.Date(c("2020-01-01", "2021-01-01"))
+  )
+  expect_true(all(is.na(forecast$observed[["scenario"]])))
+
+  simulated <- forecast$simulated
+  simulated <- simulated[order(simulated[["scenario"]], simulated[["ref_date"]]), ]
+  expect_equal(
+    simulated[["ref_date"]],
+    as.Date(rep(c("2021-01-01", "2022-01-01", "2023-01-01"), 2))
+  )
+  expect_equal(simulated[["scenario"]], rep(c("Policy A", "Status quo"), each = 3))
+  expect_equal(simulated[["value"]], c(12, 14, 17, 12, 13, 15))
 })
