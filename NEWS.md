@@ -1,3 +1,8 @@
+# govhr 0.4.5
+This release: 
+- Integrates scenario labelling into the plotting so that govhrapp can injest
+the plots in preparation for simulation results from the govhrcast package
+
 # govhr 0.4.4
 This release:
 - Separates detecting from summarizing transitions. It also reorganizes plotting functions into scripts matching the analyses they plot.

@@ -27,4 +27,12 @@ the percentage change from first \code{ref_date} to last \code{ref_date}.
 \details{
 When \code{measure_col} is \code{NULL}, counts rows per date-group cell (headcount).
 When a column name is supplied, sums that column (wage bill).
+
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+The forecast starts at the last observed reference date. Observed rows
+then give growth over the history, and each scenario its growth from the
+last observed date to its own last date, in a \code{scenario} column. A group
+present at only one of those dates reports 0. \code{data} must then hold
+observed rows.
 }

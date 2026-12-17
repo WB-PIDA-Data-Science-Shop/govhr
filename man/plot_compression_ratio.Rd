@@ -25,3 +25,11 @@ A ggplot2 object representing the compression ratio.
 \description{
 Plot compression ratio
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+Each group, or each date, then gets one range per scenario, side by side:
+observed data in dark grey and each scenario in its own colour. Dates
+become categories on the axis, so the scenarios of a date can sit side by
+side. To show only some scenarios, filter \code{data} first.
+}

@@ -18,6 +18,6 @@ facet_by_group(plot, data, group_cols)
 }
 \description{
 Adds a \code{\link[ggplot2:facet_wrap]{ggplot2::facet_wrap()}} by \code{group_cols} to \code{plot}, after checking that
-\code{data} has those columns. Used by \code{\link[=plot_change]{plot_change()}}.
+\code{data} has those columns. Used by \code{\link[=plot_change]{plot_change()}} and \code{\link[=plot_trend]{plot_trend()}}.
 }
 \keyword{internal}

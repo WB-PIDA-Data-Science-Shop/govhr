@@ -67,4 +67,12 @@ which is based on the spread of the middle half of the values, so a few
 extreme values do not throw it off. The width is then adjusted so that
 the bulk of the values (1st to 99th percentile) spans 20 to 60 bins, and
 rounded up to 1, 2 or 5 times a power of ten. With \code{latest_measure = TRUE}, it is based on the latest reference date only.
+
+A \code{scenario} column marks a forecast, as in govhrcast's simulated data:
+missing on observed rows, and naming the scenario on simulated ones. When
+the data has it, it is added to \code{group_cols}, so each scenario's shares
+are computed on their own, observed rows as their own group, and the
+column is kept for \code{\link[=plot_histogram]{plot_histogram()}}. With \code{latest_measure = TRUE}, each
+scenario uses its own latest date and observed rows the last observed
+date. HRMIS data has no such column, so this does not change its results.
 }

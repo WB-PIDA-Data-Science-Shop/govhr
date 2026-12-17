@@ -23,3 +23,11 @@ A ggplot2 object.
 Draws a horizontal bar chart with groups ordered by the plotted value. Rows
 missing either the value or the group label are dropped.
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+Each group then gets one bar per scenario, side by side: observed data in
+dark grey and each scenario in its own colour. To show only some
+scenarios, filter \code{data} first. A \code{scenario} column missing on every row
+draws as if it were absent.
+}

@@ -43,6 +43,15 @@
 #' `wagebill_growth` is `NA` on the first reference date, and whenever the
 #' current or previous wagebill is `NA`.
 #'
+#' A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#' missing on observed rows, and naming the scenario on simulated ones. The
+#' forecast starts at the last observed reference date. Each scenario is then
+#' a reference group of its own: shares add up within each scenario on each
+#' date, observed rows give one series up to the start, and each scenario a
+#' series of its own after it. A scenario's first growth rate is measured from
+#' the last observed wagebill, in the same groups. `data` must then hold
+#' observed rows.
+#'
 #' @seealso [compute_growth_decomposition()] to split wagebill changes into
 #'   the part due to headcount and the part due to average pay.
 #'
@@ -78,6 +87,14 @@ compute_wagebill.data.frame <- function(
 
   if (!"ref_date" %in% reference_group_cols) {
     stop("`reference_group_cols` must include `ref_date`, over which growth is measured")
+  }
+
+  # each scenario is a reference group of its own: shares add up within each
+  # scenario, and growth starts from the last observed wagebill
+  if ("scenario" %in% colnames(data)) {
+    forecast_start <- .forecast_start(data)
+    data <- .lend_baseline(data, forecast_start)
+    reference_group_cols <- c(reference_group_cols, "scenario")
   }
 
   by_cols <- c(group_cols, reference_group_cols)
@@ -124,12 +141,21 @@ compute_wagebill.data.frame <- function(
   wagebill[, wagebill_growth := (wagebill - wagebill_lag) / wagebill_lag]
   wagebill[, wagebill_lag := NULL]
 
+  if ("scenario" %in% colnames(data)) {
+    # keep each series on its own dates: history up to the start, each
+    # scenario after it
+    wagebill <- wagebill[
+      (is.na(scenario) & ref_date <= forecast_start) |
+        (!is.na(scenario) & ref_date > forecast_start)
+    ]
+  }
+
   wagebill[]
 }
 
 #' @rdname compute_wagebill
-#' @importFrom dplyr across all_of distinct everything inner_join lag left_join
-#'   mutate select summarise
+#' @importFrom dplyr across all_of distinct everything filter inner_join lag
+#'   left_join mutate select summarise
 #' @importFrom rlang check_dots_empty .data
 #' @export
 compute_wagebill.tbl_dbi <- function(
@@ -149,6 +175,14 @@ compute_wagebill.tbl_dbi <- function(
 
   if (!"ref_date" %in% reference_group_cols) {
     stop("`reference_group_cols` must include `ref_date`, over which growth is measured")
+  }
+
+  # each scenario is a reference group of its own: shares add up within each
+  # scenario, and growth starts from the last observed wagebill
+  if ("scenario" %in% colnames(data)) {
+    forecast_start <- .forecast_start(data)
+    data <- .lend_baseline(data, forecast_start)
+    reference_group_cols <- c(reference_group_cols, "scenario")
   }
 
   by_cols <- c(group_cols, reference_group_cols)
@@ -194,7 +228,7 @@ compute_wagebill.tbl_dbi <- function(
       )
   }
 
-  wagebill |>
+  wagebill <- wagebill |>
     mutate(
       wagebill_lag = lag(wagebill, order_by = ref_date),
       wagebill_growth = (wagebill - wagebill_lag) / wagebill_lag,
@@ -205,4 +239,16 @@ compute_wagebill.tbl_dbi <- function(
       everything(),
       -wagebill_lag
     )
+
+  if ("scenario" %in% colnames(data)) {
+    # keep each series on its own dates: history up to the start, each
+    # scenario after it
+    wagebill <- wagebill |>
+      filter(
+        (is.na(.data[["scenario"]]) & .data[["ref_date"]] <= !!forecast_start) |
+          (!is.na(.data[["scenario"]]) & .data[["ref_date"]] > !!forecast_start)
+      )
+  }
+
+  wagebill
 }

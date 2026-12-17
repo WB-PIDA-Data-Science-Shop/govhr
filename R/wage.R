@@ -29,6 +29,13 @@
 #' `wage_growth` is `NA` on the first reference date, and whenever the current
 #' or previous wage is `NA`.
 #'
+#' A `scenario` column marks a forecast, as in govhrcast's simulated data:
+#' missing on observed rows, and naming the scenario on simulated ones. The
+#' forecast starts at the last observed reference date. Observed rows give one
+#' series up to that date, and each scenario a series of its own after it. A
+#' scenario's first growth rate is measured from the last observed wage, in
+#' the same groups. `data` must then hold observed rows.
+#'
 #' @examples
 #' compute_wage(
 #'   bra_hrmis_contract,
@@ -54,6 +61,14 @@ compute_wage.data.frame <- function(
 
   if ("ref_date" %in% group_cols) {
     stop("`ref_date` should not be included in `group_cols`")
+  }
+
+  # each scenario is a series of its own, starting from the last observed
+  # wage
+  if ("scenario" %in% colnames(data)) {
+    forecast_start <- .forecast_start(data)
+    data <- .lend_baseline(data, forecast_start)
+    group_cols <- c(group_cols, "scenario")
   }
 
   by_cols <- c(group_cols, "ref_date")
@@ -91,12 +106,21 @@ compute_wage.data.frame <- function(
   wage[, wage_growth := (wage - wage_lag) / wage_lag]
   wage[, wage_lag := NULL]
 
+  if ("scenario" %in% colnames(data)) {
+    # keep each series on its own dates: history up to the start, each
+    # scenario after it
+    wage <- wage[
+      (is.na(scenario) & ref_date <= forecast_start) |
+        (!is.na(scenario) & ref_date > forecast_start)
+    ]
+  }
+
   wage[]
 }
 
 #' @rdname compute_wage
-#' @importFrom dplyr across all_of distinct everything inner_join lag left_join
-#'   mutate select summarise
+#' @importFrom dplyr across all_of distinct everything filter inner_join lag
+#'   left_join mutate select summarise
 #' @importFrom rlang check_dots_empty .data
 #' @export
 compute_wage.tbl_dbi <- function(
@@ -109,6 +133,14 @@ compute_wage.tbl_dbi <- function(
 
   if ("ref_date" %in% group_cols) {
     stop("`ref_date` should not be included in `group_cols`")
+  }
+
+  # each scenario is a series of its own, starting from the last observed
+  # wage
+  if ("scenario" %in% colnames(data)) {
+    forecast_start <- .forecast_start(data)
+    data <- .lend_baseline(data, forecast_start)
+    group_cols <- c(group_cols, "scenario")
   }
 
   by_cols <- c(group_cols, "ref_date")
@@ -145,7 +177,7 @@ compute_wage.tbl_dbi <- function(
       )
   }
 
-  wage |>
+  wage <- wage |>
     mutate(
       wage_lag = lag(wage, order_by = ref_date),
       wage_growth = (wage - wage_lag) / wage_lag,
@@ -156,4 +188,16 @@ compute_wage.tbl_dbi <- function(
       everything(),
       -wage_lag
     )
+
+  if ("scenario" %in% colnames(data)) {
+    # keep each series on its own dates: history up to the start, each
+    # scenario after it
+    wage <- wage |>
+      filter(
+        (is.na(.data[["scenario"]]) & .data[["ref_date"]] <= !!forecast_start) |
+          (!is.na(.data[["scenario"]]) & .data[["ref_date"]] > !!forecast_start)
+      )
+  }
+
+  wage
 }

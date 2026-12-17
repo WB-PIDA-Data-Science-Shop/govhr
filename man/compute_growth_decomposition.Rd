@@ -115,4 +115,13 @@ apply to the row, so it always equals \eqn{W_t - W_{t-1}}{W_t - W_(t-1)}
 period ("start"), which has no baseline. Consequently, summing
 \code{total_effect} over time for a group recovers its wagebill in the last
 period minus its wagebill in the first period.
+
+\strong{5. Forecast scenarios.} A \code{scenario} column marks a forecast, as in
+govhrcast's simulated data: missing on observed rows, and naming the
+scenario on simulated ones. The forecast starts at the last observed
+reference date. Each group's observed rows give one series up to that
+date, and each scenario a series of its own after it, so a scenario's first
+period is compared with the last observed one. Summing a scenario's
+\code{total_effect} then recovers its last wagebill minus the last observed
+wagebill. \code{data} must then hold observed rows.
 }

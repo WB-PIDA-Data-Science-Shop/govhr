@@ -52,6 +52,12 @@ reference group's total headcount each group represents.
 \details{
 Rows with a missing \code{personnel_id} are not counted. A group whose
 IDs are all missing still appears, with a headcount of 0.
+
+A \code{scenario} column marks a forecast, as in govhrcast's simulated data:
+missing on observed rows, and naming the scenario on simulated ones. It is
+added to \code{reference_group_cols}, so each scenario is counted, and its
+shares computed, on its own; observed rows form their own group. HRMIS
+data has no such column, so this does not change its results.
 }
 \examples{
 hr <- data.frame(

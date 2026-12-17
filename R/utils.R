@@ -1465,3 +1465,51 @@ resolve_renamed_arg <- function(new, old, old_name, new_name) {
     summarise(tenure_days = as.numeric(sum(.days, na.rm = TRUE)), .by = all_of(keys)) |>
     mutate(tenure_years = tenure_days / 365.25)
 }
+
+#' Last observed reference date
+#'
+#' @param data Data frame or `tbl_dbi` with `ref_date` and `scenario` columns.
+#'
+#' @returns The latest `ref_date` among rows where `scenario` is `NA`: where
+#'   the forecast starts.
+#'
+#' @keywords internal
+#' @noRd
+.forecast_start <- function(data) {
+  forecast_start <- data |>
+    dplyr::filter(is.na(.data[["scenario"]])) |>
+    dplyr::summarise(start = max(.data[["ref_date"]], na.rm = TRUE)) |>
+    dplyr::pull("start")
+
+  if (length(forecast_start) != 1 || !is.finite(forecast_start)) {
+    stop("A `scenario` column needs observed rows (`scenario = NA`) to start the forecast from")
+  }
+
+  forecast_start
+}
+
+#' Give each scenario a copy of the last observed rows
+#'
+#' Copies the observed rows at `forecast_start` once per scenario, so each
+#' scenario's series starts from the observed value. That gives each scenario
+#' a first-year growth rate instead of `NA`.
+#'
+#' @param data Data frame or `tbl_dbi` with `ref_date` and `scenario` columns.
+#' @param forecast_start The last observed date, from `.forecast_start()`.
+#'
+#' @returns `data` with the copied rows added.
+#'
+#' @keywords internal
+#' @noRd
+.lend_baseline <- function(data, forecast_start) {
+  baseline <- data |>
+    dplyr::filter(is.na(.data[["scenario"]]), .data[["ref_date"]] == !!forecast_start) |>
+    dplyr::select(-"scenario")
+
+  scenarios <- data |>
+    dplyr::filter(!is.na(.data[["scenario"]])) |>
+    dplyr::select("scenario") |>
+    dplyr::distinct()
+
+  dplyr::union_all(data, dplyr::cross_join(baseline, scenarios))
+}

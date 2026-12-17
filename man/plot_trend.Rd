@@ -35,3 +35,13 @@ Draws a line-and-point chart of the measure over \code{ref_date}, one coloured
 series per group. When \code{toggle_growth} is \code{TRUE} the y-axis is formatted as a
 baseline index with a dashed reference line at 100.
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+The forecast starts at the last observed date. History is a solid line and
+each scenario a dashed line in its own colour, starting from the last
+observed point, with a dashed grey vertical line at the start date and the
+date in the x-axis label. With a grouping column, each group gets its own
+panel, since colour shows the scenario. A \code{scenario} column missing on
+every row draws as if it were absent.
+}

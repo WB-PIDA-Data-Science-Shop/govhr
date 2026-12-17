@@ -59,6 +59,14 @@ leaves the medians and means unchanged.
 
 With \code{latest_measure = TRUE}, the latest date is the latest across all of
 \code{data}, not within each group. Missing groups are kept as their own group.
+
+A \code{scenario} column marks a forecast, as in govhrcast's simulated data:
+missing on observed rows, and naming the scenario on simulated ones. When
+the data has it, each scenario is ranked into deciles on its own, observed
+rows as their own group, and the column is kept for \code{\link[=plot_decile]{plot_decile()}}. With
+\code{latest_measure = TRUE}, each scenario uses its own latest date and observed
+rows the last observed date. HRMIS data has no such column, so this does not
+change its results.
 }
 \examples{
 hr <- data.frame(

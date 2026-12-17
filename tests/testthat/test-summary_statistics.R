@@ -259,3 +259,66 @@ test_that("compute_growth drops unlabelled groups", {
   expect_false(anyNA(result$paygrade))
   expect_equal(result$paygrade, "G1")
 })
+
+# History is stored once with a missing `scenario`, and each scenario's
+# simulated dates follow. Each scenario's percentiles are computed on their own,
+# and with latest_measure = TRUE at its own latest date, observed rows at the
+# last observed date (2021).
+test_that("compute_compression_ratio computes each scenario on its own at its own latest date", {
+  forecast_pay <- data.frame(
+    ref_date = as.Date(rep(c("2020-01-01", "2021-01-01", "2022-01-01", "2022-01-01"), each = 10)),
+    scenario = rep(c(NA, NA, "Status quo", "Policy A"), each = 10),
+    wage = as.numeric(c(1:10, 11:20, 21:30, 101:110)),
+    stringsAsFactors = FALSE
+  )
+
+  latest <- compute_compression_ratio(forecast_pay, measure_col = "wage", latest_measure = TRUE)
+  latest <- latest[order(latest$scenario), ]
+
+  # the 10th, 50th and 90th percentiles of 11-20 are 11.9, 15.5 and 19.1
+  expect_equal(latest$scenario, c("Policy A", "Status quo", NA))
+  expect_equal(latest$percentile_lower, c(101.9, 21.9, 11.9))
+  expect_equal(latest$percentile_50, c(105.5, 25.5, 15.5))
+  expect_equal(latest$percentile_upper, c(109.1, 29.1, 19.1))
+
+  # every date: one row per date and scenario
+  expect_equal(nrow(compute_compression_ratio(forecast_pay, measure_col = "wage")), 4)
+
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+
+  con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "forecast_pay", forecast_pay)
+
+  latest_db <- compute_compression_ratio(
+    dplyr::tbl(con, "forecast_pay"),
+    measure_col = "wage", latest_measure = TRUE
+  ) |>
+    dplyr::collect()
+  latest_db <- latest_db[order(latest_db$scenario), ]
+  expect_equal(latest_db$percentile_50, latest$percentile_50)
+  expect_equal(latest_db$percentile_lower, latest$percentile_lower)
+})
+
+test_that("compute_growth measures each scenario from the last observed date", {
+  # forecast_people is in helper-forecast.R
+  out <- compute_growth(forecast_people, group_col = "est_id", measure_col = "gross_salary_lcu")
+  out <- out[order(out$scenario, out$est_id, na.last = FALSE), ]
+
+  expect_equal(out$scenario, c(NA, NA, "Pay freeze", "Pay freeze", "Status quo", "Status quo"))
+  expect_equal(out$est_id, c("A", "B", "A", "B", "A", "B"))
+  # observed: 2020 to 2021; scenarios: 2021 to 2022. Pay freeze closes B, so
+  # B has only its 2021 wagebill there and reports 0
+  expect_equal(out$growth_rate, c(10, 10, 0, 0, 65, 10))
+
+  headcount <- compute_growth(forecast_people, group_col = "est_id")
+  headcount <- headcount[order(headcount$scenario, headcount$est_id, na.last = FALSE), ]
+  expect_equal(headcount$growth_rate, c(0, 0, 0, 0, 50, 0))
+
+  # observed growth is the same as without the forecast
+  expect_equal(
+    out$growth_rate[is.na(out$scenario)],
+    compute_growth(history_people, group_col = "est_id", measure_col = "gross_salary_lcu")$growth_rate
+  )
+})

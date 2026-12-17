@@ -5,11 +5,12 @@
 \alias{dictionary}
 \title{Harmonization Dictionary for Payroll and HRMIS Data}
 \format{
-A tibble with 50 rows and 6 variables:
+A tibble with 53 rows and 7 variables:
 \describe{
 \item{variable_name}{Character. Human-readable name of the standardized variable.}
 \item{variable_id}{Character. Standardized machine-readable variable identifier.}
-\item{variable_description}{Character. Definition and intended use of the variable.}
+\item{variable_description}{Character. Short description of the variable, for labels.}
+\item{variable_description_long}{Character. Full definition of the quantity the variable measures, and how to derive it from the source.}
 \item{variable_class}{Character. Expected R class for the variable.}
 \item{module}{Character. Harmonization module to which the variable belongs.}
 \item{values}{Character. Expected values, formats, coding schemes, or controlled vocabularies associated with the variable.}
@@ -44,7 +45,8 @@ The dictionary contains the following fields:
 \itemize{
 \item \strong{variable_name} -- Human-readable name of the standardized variable.
 \item \strong{variable_id} -- Machine-readable variable identifier used in harmonized datasets.
-\item \strong{variable_description} -- Definition and intended use of the variable.
+\item \strong{variable_description} -- Short description of the variable, for labels.
+\item \strong{variable_description_long} -- Full definition of the quantity the variable measures, and how to derive it from the source.
 \item \strong{variable_class} -- Expected R data type for the variable.
 \item \strong{module} -- Harmonization module to which the variable belongs (e.g., Establishment, Personnel, or Contract).
 \item \strong{values} -- Expected values, formats, coding schemes, or controlled vocabularies associated with the variable.
@@ -62,15 +64,17 @@ This dictionary is designed to support:
 }
 \section{Dictionary Version}{
 
-\strong{Version 1.0.0}
-
-This version corresponds to the initial public release of the GovHR
-harmonization dictionary.
+\strong{Version 1.1.0}
 }
 
 \section{Version History}{
 
 \itemize{
+\item \strong{Version 1.1.0} (2026-12-16): Precise definitions of every
+variable in the new \code{variable_description_long};
+\code{variable_description} shortened for labels. Values corrected:
+\code{educat7} uses the GLD labels, and \code{sector} uses the labels of
+\code{\link{cofog_taxonomy}}.
 \item \strong{Version 1.0.0} (2026-06-25): Initial release.
 }
 }

@@ -31,6 +31,13 @@ Draws a proportional change, such as a growth rate, as one bar per value of
 Rows with a missing change, such as the first date, which has no
 earlier value to change from, are left out. When \code{x_col} is \code{"ref_date"},
 it must be a Date, and the axis is labelled by year.
+
+A \code{scenario} column marks a forecast, as in govhrcast's simulated data:
+missing on observed rows, and naming the scenario on simulated ones. Bars
+are then coloured by scenario instead of by sign: observed data in dark
+grey and each scenario in its own colour, side by side on the dates they
+share. The sign still shows in each bar's direction from zero. To show
+only some scenarios, filter \code{data} first.
 }
 \examples{
 growth <- data.frame(

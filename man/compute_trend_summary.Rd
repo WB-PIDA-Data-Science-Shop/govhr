@@ -22,3 +22,11 @@ Aggregates data over time into a tidy frame of \code{ref_date}, the optional
 grouping column, and \code{value}. Counts rows when \code{measure_col} is \code{NULL}
 (headcount) and sums the column otherwise (wage bill).
 }
+\details{
+A \code{scenario} column marks a forecast, as in govhrcast's simulated
+data: missing on observed rows, and naming the scenario on simulated ones.
+When the data has it, each scenario is counted or summed on its own,
+observed rows form their own group, and the column is kept for
+\code{\link[=plot_trend]{plot_trend()}}. HRMIS data has no such column, so this does not change
+its results.
+}

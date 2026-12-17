@@ -75,6 +75,55 @@ test_that("compute_fastsummary works with both default and user-defined function
   expect_true(any(res[indicator == "x_newind", value] != res[indicator == "x_mean", value]))
 })
 
+# The default functions are written out as plain calls, such as
+# sum(x, na.rm = TRUE), so data.table's GForce can compute them for all groups
+# at once. The results must match the same statistics computed group by group
+# in base R, missing values included.
+test_that("compute_fastsummary defaults match base R group by group", {
+  with_na <- data.table(
+    x = c(1, NA, 3, 4, 5, 6, 10),
+    group = c("A", "A", "A", "B", "B", "B", "B")
+  )
+  fns <- c("sum", "mean", "median", "min", "max", "var", "sd", "count")
+
+  res <- compute_fastsummary(with_na, cols = "x", fns = fns, group_cols = "group", output = "wide")
+
+  by_hand <- function(x) {
+    c(
+      sum = sum(x, na.rm = TRUE), mean = mean(x, na.rm = TRUE),
+      median = median(x, na.rm = TRUE), min = min(x, na.rm = TRUE),
+      max = max(x, na.rm = TRUE), var = var(x, na.rm = TRUE),
+      sd = sd(x, na.rm = TRUE), count = length(x)
+    )
+  }
+  for (g in c("A", "B")) {
+    expected <- by_hand(with_na[group == g, x])
+    got <- unlist(res[group == g, paste0("x_", fns), with = FALSE])
+    expect_equal(unname(got), unname(expected[fns]))
+  }
+})
+
+test_that("compute_fastsummary lets data.table's GForce compute the defaults", {
+  withr::local_options(datatable.verbose = TRUE)
+  log <- capture.output(
+    compute_fastsummary(dt, cols = "x", fns = c("sum", "mean"), group_cols = "group", output = "wide")
+  )
+  expect_true(any(grepl("GForce optimized j", log)))
+})
+
+# A formula passed in still runs in its own environment, so it can use
+# variables from where it was written.
+test_that("compute_fastsummary user formulas can use variables from where they were written", {
+  k <- 3
+  res <- compute_fastsummary(
+    dt,
+    cols = "x",
+    fns = list(scaled = ~ sum(.x) / k),
+    group_cols = "group"
+  )
+  expect_equal(res$value, c(6, 15) / 3)
+})
+
 test_that("compute_fastsummary errors on unknown function names", {
   expect_error(
     compute_fastsummary(dt, cols = "x", fns = c("not_a_fn"), group_cols = "group"),
